@@ -66,7 +66,7 @@ async function ensureMidwifeUser() {
 test.describe('UI smoke — public', () => {
   test('login page renders', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible();
     await expect(page.locator('input[type="email"], input[name="email"]').first()).toBeVisible();
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
   });

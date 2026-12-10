@@ -136,7 +136,7 @@ async function ensureStaffUsers() {
 
 async function loginAs(page, email, password) {
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible({
+  await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible({
     timeout: 15_000,
   });
 
@@ -175,7 +175,7 @@ async function logout(page) {
     }
   });
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible({
+  await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -210,7 +210,7 @@ test.describe('JIMs manual walkthrough (dummy data)', () => {
 
   test('Prep: open login + Admin reaches dashboard', async ({ page }) => {
     await page.goto('http://127.0.0.1:5173/login');
-    await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible();
 
     await loginAs(page, ADMIN_EMAIL, ADMIN_PASS);
     await expect(page.getByRole('heading', { name: /Dashboard Analytics|Admin/i }).first()).toBeVisible({

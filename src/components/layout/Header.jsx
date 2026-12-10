@@ -57,7 +57,7 @@ export default function Header({ onMenuClick }) {
               {navItem?.label || 'St Dominic HMS'}
             </span>
             <span className="hidden truncate text-xs leading-tight text-white/80 xs:block">
-              MEMON COMMUNITY HOSPITAL
+              St Dominic HMS
             </span>
           </span>
         </NavLink>
