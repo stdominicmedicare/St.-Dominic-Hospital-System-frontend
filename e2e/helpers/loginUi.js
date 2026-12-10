@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 
 export async function loginAs(page, email, password) {
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible({
+  await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible({
     timeout: 20_000,
   });
 
@@ -57,7 +57,7 @@ export async function logout(page) {
     }
   });
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: /MEMON COMMUNITY HOSPITAL/i })).toBeVisible({
+  await expect(page.getByRole('heading', { name: /St Dominic HMS/i })).toBeVisible({
     timeout: 15_000,
   });
 }
