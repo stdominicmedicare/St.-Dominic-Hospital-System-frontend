@@ -57,6 +57,9 @@ function chipFor(row) {
 }
 
 function stageLabel(row) {
+  if (row.referral_status_label && row.status !== 'completed') {
+    return row.referral_status_label;
+  }
   if (row.is_urgent && row.status !== 'completed') return `Urgent`;
   const map = {
     check_in: 'Check-in',
@@ -71,6 +74,12 @@ function stageLabel(row) {
     completed: 'Done',
   };
   return map[row.status] || row.status;
+}
+
+function chipForReferral(status) {
+  if (status === 'completed') return 'done';
+  if (status === 'cancelled') return 'waiting';
+  return 'urgent';
 }
 
 export default function OpdPortal() {
@@ -122,8 +131,32 @@ export default function OpdPortal() {
   const [followUpAt, setFollowUpAt] = useState('');
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
+  const [referrals, setReferrals] = useState([]);
+  const [selectedReferral, setSelectedReferral] = useState(null);
+  const [referralOutcome, setReferralOutcome] = useState('');
+  const [emergencyStatus, setEmergencyStatus] = useState(null);
+  const [icuOpen, setIcuOpen] = useState(false);
+  const [ambOpen, setAmbOpen] = useState(false);
+  const [icuForm, setIcuForm] = useState({ priority_level: 'critical', request_notes: '' });
+  const [ambForm, setAmbForm] = useState({
+    from_address: '',
+    to_address: 'St Dominic Hospital',
+    priority: 'High',
+    pickup_landmark: '',
+    contact_phone: '',
+    patient_condition: '',
+  });
 
   const notify = (message, type = 'success') => setToast({ visible: true, message, type });
+
+  const loadReferrals = useCallback(async () => {
+    try {
+      const list = await apiGet('/api/hms/referrals/inbox');
+      setReferrals(Array.isArray(list) ? list : []);
+    } catch {
+      setReferrals([]);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -133,10 +166,11 @@ export default function OpdPortal() {
       ]);
       setQueue(q || []);
       setKpis(k);
+      await loadReferrals();
     } catch (err) {
       notify(err.message, 'error');
     }
-  }, []);
+  }, [loadReferrals]);
 
   useEffect(() => {
     load();
@@ -171,6 +205,18 @@ export default function OpdPortal() {
     return queue.filter((r) => r.status === filter || r.stage === filter);
   }, [queue, filter]);
 
+  const loadEmergencyStatus = async (visitId) => {
+    if (!visitId) {
+      setEmergencyStatus(null);
+      return;
+    }
+    try {
+      setEmergencyStatus(await apiGet(`/api/hms/opd/${visitId}/emergency-status`));
+    } catch {
+      setEmergencyStatus(null);
+    }
+  };
+
   const openVisit = async (row) => {
     setSelected(row);
     setLinkedPregnancy(null);
@@ -193,6 +239,13 @@ export default function OpdPortal() {
     setLabIds([]);
     setRxText('');
     setFollowUpAt('');
+    setIcuForm({ priority_level: row.is_urgent ? 'critical' : 'high', request_notes: '' });
+    setAmbForm((f) => ({
+      ...f,
+      patient_condition: row.chief_complaint || '',
+      contact_phone: row.patient?.phone || '',
+    }));
+    loadEmergencyStatus(row.id);
     // REQ-19: if ANC pregnancy exists for this patient, surface a direct open link
     const pid = row.patient_id || row.patient?.id;
     if (!pid) return;
@@ -202,6 +255,41 @@ export default function OpdPortal() {
       setLinkedPregnancy(rows[0] || null);
     } catch {
       setLinkedPregnancy(null);
+    }
+  };
+
+  const submitIcu = async () => {
+    if (!selected) return;
+    if (!icuForm.request_notes.trim()) return notify('ICU transfer notes required', 'error');
+    setBusy(true);
+    try {
+      const res = await apiPost(`/api/hms/opd/${selected.id}/request-icu`, icuForm);
+      notify(res.confirmation || 'ICU transfer requested');
+      setIcuOpen(false);
+      await loadEmergencyStatus(selected.id);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitAmbulance = async () => {
+    if (!selected) return;
+    if (!ambForm.from_address.trim() || !ambForm.to_address.trim()) {
+      return notify('From and to addresses are required', 'error');
+    }
+    setBusy(true);
+    try {
+      const res = await apiPost(`/api/hms/opd/${selected.id}/request-ambulance`, ambForm);
+      notify(res.confirmation || 'Ambulance requested');
+      if (res.none_free) notify(res.none_free_message || 'No ambulance free', 'error');
+      setAmbOpen(false);
+      await loadEmergencyStatus(selected.id);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -402,6 +490,37 @@ export default function OpdPortal() {
 
   const currentStep = selected?.step_index ?? 0;
 
+  const advanceReferral = async (status) => {
+    if (!selectedReferral) return;
+    if (status === 'completed' && !String(referralOutcome || '').trim()) {
+      return notify('Enter an outcome before completing', 'error');
+    }
+    if (!canConsult) return notify('Doctor consult permission required', 'error');
+    setBusy(true);
+    try {
+      await apiPatch(`/api/hms/referrals/${selectedReferral.id}`, {
+        status,
+        outcome: referralOutcome || undefined,
+      });
+      notify(
+        status === 'completed'
+          ? 'Referral completed — outcome sent back to referrer'
+          : `Referral marked ${status.replace('_', ' ')}`
+      );
+      setReferralOutcome('');
+      setSelectedReferral(null);
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openReferrals = referrals.filter((r) =>
+    ['pending', 'accepted', 'in_review'].includes(r.status)
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -433,10 +552,115 @@ export default function OpdPortal() {
         <KpiTile label="Visits today" value={kpis?.visits_today ?? '—'} />
         <KpiTile label="Waiting for triage" value={kpis?.waiting_triage ?? '—'} />
         <KpiTile label="Waiting for doctor" value={kpis?.waiting_doctor ?? '—'} />
-        <KpiTile label="Average wait" value={kpis ? `${kpis.average_wait_min} min` : '—'} />
+        <KpiTile label="Referral inbox" value={openReferrals.length} />
       </div>
 
       <IcuBedSummary />
+
+      <Card title="Doctor referral inbox">
+        <div className="grid gap-4 lg:grid-cols-5">
+          <div className="lg:col-span-3">
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <Th>Patient</Th>
+                  <Th>From</Th>
+                  <Th>Urgency</Th>
+                  <Th>Reason</Th>
+                  <Th>Status</Th>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {referrals.map((r) => (
+                  <TableRow
+                    key={r.id}
+                    className={`cursor-pointer ${selectedReferral?.id === r.id ? 'bg-primary/5' : ''}`}
+                    onClick={() => {
+                      setSelectedReferral(r);
+                      setReferralOutcome(r.outcome || '');
+                    }}
+                  >
+                    <Td>
+                      <div>{r.patient?.full_name || '—'}</div>
+                      <div className="text-xs text-text-muted">{r.patient?.mrn || ''}</div>
+                    </Td>
+                    <Td>
+                      <div className="uppercase text-xs">{r.source_module}</div>
+                      <div className="text-xs text-text-muted">{r.sender?.full_name || r.sender_role || '—'}</div>
+                    </Td>
+                    <Td className="capitalize">{r.urgency}</Td>
+                    <Td className="max-w-[14rem] truncate">{r.reason}</Td>
+                    <Td>
+                      <StatusChip status={chipForReferral(r.status)} label={r.status_label || r.status} />
+                    </Td>
+                  </TableRow>
+                ))}
+                {!referrals.length ? (
+                  <TableRow>
+                    <Td colSpan={5} className="text-text-muted">
+                      No clinical referrals
+                    </Td>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="space-y-3 lg:col-span-2">
+            {selectedReferral ? (
+              <>
+                <h3 className="font-semibold text-text-primary">
+                  {selectedReferral.patient?.full_name || 'Patient'} · {selectedReferral.source_module?.toUpperCase()}
+                </h3>
+                <p className="text-sm text-text-secondary">{selectedReferral.reason}</p>
+                <p className="text-xs text-text-muted">
+                  Sender: {selectedReferral.sender?.full_name || selectedReferral.sender_role || '—'} ·{' '}
+                  {selectedReferral.created_at
+                    ? new Date(selectedReferral.created_at).toLocaleString()
+                    : ''}
+                </p>
+                {canConsult && ['pending', 'accepted', 'in_review'].includes(selectedReferral.status) ? (
+                  <>
+                    <Input
+                      label="Outcome (required to complete)"
+                      value={referralOutcome}
+                      onChange={(e) => setReferralOutcome(e.target.value)}
+                      placeholder="Assessment / plan returned to referrer"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {selectedReferral.status === 'pending' ? (
+                        <Button type="button" disabled={busy} onClick={() => advanceReferral('accepted')}>
+                          Accept
+                        </Button>
+                      ) : null}
+                      {selectedReferral.status !== 'in_review' ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => advanceReferral('in_review')}
+                        >
+                          In review
+                        </Button>
+                      ) : null}
+                      <Button type="button" disabled={busy} onClick={() => advanceReferral('completed')}>
+                        Complete with outcome
+                      </Button>
+                    </div>
+                  </>
+                ) : selectedReferral.outcome ? (
+                  <p className="text-sm">
+                    <span className="font-medium">Outcome:</span> {selectedReferral.outcome}
+                  </p>
+                ) : (
+                  <p className="text-sm text-text-muted">Select a referral to review.</p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-text-secondary">Select a referral from the inbox.</p>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="space-y-3 lg:col-span-3">
@@ -516,6 +740,23 @@ export default function OpdPortal() {
                     Open ANC record
                   </Link>
                 </p>
+              ) : null}
+              {emergencyStatus?.icu || emergencyStatus?.ambulance ? (
+                <div className="rounded-md border border-border bg-surface-muted/40 px-3 py-2 text-sm">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Emergency status</p>
+                  {emergencyStatus.icu ? (
+                    <p>
+                      ICU: <StatusChip status="urgent" label={emergencyStatus.icu.request_status} />{' '}
+                      <span className="text-text-secondary">{emergencyStatus.icu.priority_level}</span>
+                    </p>
+                  ) : null}
+                  {emergencyStatus.ambulance ? (
+                    <p>
+                      Ambulance: <StatusChip status="urgent" label={emergencyStatus.ambulance.status} />{' '}
+                      <span className="text-text-secondary">{emergencyStatus.ambulance.priority}</span>
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
               <PatientSafetyBanner
                 allergies={selected.patient?.allergies}
@@ -647,6 +888,15 @@ export default function OpdPortal() {
 
               {canConsult ? (
                 <div className="space-y-2 border-t border-border pt-3">
+                  <div className="text-sm font-medium">Emergency route</div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setIcuOpen(true)}>
+                      Request ICU transfer
+                    </Button>
+                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setAmbOpen(true)}>
+                      Request ambulance
+                    </Button>
+                  </div>
                   <div className="text-sm font-medium">Order lab</div>
                   <Select
                     multiple
@@ -803,6 +1053,77 @@ export default function OpdPortal() {
           />
           <Button type="button" disabled={busy || !checkIn.patient_id} onClick={doCheckIn}>
             Check in
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal open={icuOpen} onClose={() => setIcuOpen(false)} title="Request ICU transfer">
+        <div className="space-y-3">
+          <p className="text-sm text-text-secondary">
+            {selected?.patient?.full_name || 'Patient'} — creates a pending ICU admission request.
+          </p>
+          <Select
+            label="Priority"
+            value={icuForm.priority_level}
+            onChange={(e) => setIcuForm({ ...icuForm, priority_level: e.target.value })}
+            options={[
+              { value: 'critical', label: 'Critical' },
+              { value: 'high', label: 'High' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'low', label: 'Low' },
+            ]}
+          />
+          <Input
+            label="Clinical notes (required)"
+            value={icuForm.request_notes}
+            onChange={(e) => setIcuForm({ ...icuForm, request_notes: e.target.value })}
+            placeholder="Reason for ICU transfer"
+          />
+          <Button type="button" disabled={busy} onClick={submitIcu}>
+            Confirm ICU request
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal open={ambOpen} onClose={() => setAmbOpen(false)} title="Request ambulance">
+        <div className="space-y-3">
+          <Input
+            label="From address (required)"
+            value={ambForm.from_address}
+            onChange={(e) => setAmbForm({ ...ambForm, from_address: e.target.value })}
+          />
+          <Input
+            label="To address (required)"
+            value={ambForm.to_address}
+            onChange={(e) => setAmbForm({ ...ambForm, to_address: e.target.value })}
+          />
+          <Select
+            label="Priority"
+            value={ambForm.priority}
+            onChange={(e) => setAmbForm({ ...ambForm, priority: e.target.value })}
+            options={[
+              { value: 'High', label: 'High' },
+              { value: 'Medium', label: 'Medium' },
+              { value: 'Low', label: 'Low' },
+            ]}
+          />
+          <Input
+            label="Pickup landmark"
+            value={ambForm.pickup_landmark}
+            onChange={(e) => setAmbForm({ ...ambForm, pickup_landmark: e.target.value })}
+          />
+          <Input
+            label="Contact phone"
+            value={ambForm.contact_phone}
+            onChange={(e) => setAmbForm({ ...ambForm, contact_phone: e.target.value })}
+          />
+          <Input
+            label="Patient condition"
+            value={ambForm.patient_condition}
+            onChange={(e) => setAmbForm({ ...ambForm, patient_condition: e.target.value })}
+          />
+          <Button type="button" disabled={busy} onClick={submitAmbulance}>
+            Confirm ambulance request
           </Button>
         </div>
       </Modal>

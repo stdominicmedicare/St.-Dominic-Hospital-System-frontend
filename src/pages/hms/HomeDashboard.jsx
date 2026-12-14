@@ -24,18 +24,21 @@ export default function HomeDashboard() {
   const isAdmin = role === 'Admin' || hmsRole === 'Administrator';
   const [counts, setCounts] = useState(null);
   const [aligned, setAligned] = useState(null);
+  const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const [data, align] = await Promise.all([
+        const [data, align, notes] = await Promise.all([
           apiGet('/api/hms/home-counts'),
           apiGet('/api/hms/reports/aligned-counts').catch(() => null),
+          apiGet('/api/hms/notifications').catch(() => []),
         ]);
         if (!cancelled) {
           setCounts(data);
           setAligned(align);
+          setNotifications(Array.isArray(notes) ? notes : []);
         }
       } catch {
         if (!cancelled) setCounts(null);
@@ -251,7 +254,23 @@ export default function HomeDashboard() {
           ) : null}
         </div>
 
-        <aside className="w-full shrink-0 self-start sm:w-[300px]">
+        <aside className="w-full shrink-0 self-start sm:w-[300px] space-y-4">
+          {notifications.length ? (
+            <Card title="Your notifications">
+              <ul className="space-y-3">
+                {notifications.slice(0, 8).map((n) => (
+                  <li key={n.id} className="text-sm text-text-primary">
+                    <StatusChip
+                      status={String(n.type || '').includes('critical') ? 'urgent' : 'in-progress'}
+                      label={n.type || 'notice'}
+                    />
+                    <div className="mt-1 font-medium">{n.title}</div>
+                    {n.body ? <div className="text-xs text-text-muted">{n.body}</div> : null}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
           <Card title="Needs attention">
             <p className="mb-3 text-xs text-text-muted">Each alert opens the record.</p>
             <ul className="space-y-3">

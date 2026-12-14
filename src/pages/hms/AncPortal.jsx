@@ -80,7 +80,12 @@ export default function AncPortal() {
     bed_net_given: false,
     danger_signs: '',
     next_visit_date: '',
+    hb_g_dl: '',
+    care_plan_actions: '',
+    care_plan_interval_days: '7',
   });
+  const [doctorRef, setDoctorRef] = useState({ reason: '', urgency: 'urgent' });
+  const [referralHistory, setReferralHistory] = useState([]);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -111,11 +116,20 @@ export default function AncPortal() {
 
   const open = useCallback(async (row) => {
     setSelected(row);
+    setDoctorRef({ reason: '', urgency: 'urgent' });
     try {
       const v = await apiGet(`/api/hms/anc/pregnancies/${row.id}/visits`);
       setVisits(v || []);
     } catch {
       setVisits([]);
+    }
+    try {
+      const list = await apiGet(
+        `/api/hms/anc/referrals?patient_id=${encodeURIComponent(row.patient_id)}&source_module=anc`
+      );
+      setReferralHistory(Array.isArray(list) ? list : []);
+    } catch {
+      setReferralHistory([]);
     }
   }, []);
 
@@ -154,8 +168,17 @@ export default function AncPortal() {
     }
   };
 
+  const likelyHighRisk =
+    Boolean(selected?.high_risk) ||
+    (form.hb_g_dl !== '' && Number(form.hb_g_dl) < 10) ||
+    (form.bp_systolic !== '' && Number(form.bp_systolic) >= 140) ||
+    (form.bp_diastolic !== '' && Number(form.bp_diastolic) >= 90);
+
   const saveVisit = async () => {
     if (!selected) return;
+    if (likelyHighRisk && !String(form.care_plan_actions || '').trim()) {
+      return notify('High-risk: enter a care plan before booking the next visit', 'error');
+    }
     setBusy(true);
     try {
       const res = await apiPost('/api/hms/anc/visits', {
@@ -166,10 +189,15 @@ export default function AncPortal() {
         weight_kg: form.weight_kg ? Number(form.weight_kg) : null,
         fundal_height_cm: form.fundal_height_cm ? Number(form.fundal_height_cm) : null,
         fetal_heart_rate: form.fetal_heart_rate ? Number(form.fetal_heart_rate) : null,
+        hb_g_dl: form.hb_g_dl !== '' ? Number(form.hb_g_dl) : null,
+        care_plan_interval_days: form.care_plan_interval_days
+          ? Number(form.care_plan_interval_days)
+          : null,
+        next_visit_date: likelyHighRisk ? undefined : form.next_visit_date || undefined,
       });
       notify(
         res.high_risk?.high_risk
-          ? `Visit saved · HIGH RISK: ${res.high_risk.reasons.join(', ')}`
+          ? `Visit saved · HIGH RISK care plan · next visit ${res.visit?.next_visit_date || ''}`
           : 'Visit saved · next appointment booked'
       );
       await load();
@@ -188,6 +216,27 @@ export default function AncPortal() {
       await apiPost(`/api/hms/anc/pregnancies/${selected.id}/refer-maternity`, {});
       notify('Referred to maternity');
       await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const referDoctor = async () => {
+    if (!selected) return;
+    const reason = (doctorRef.reason || form.danger_signs || '').trim();
+    if (!reason) return notify('Enter a referral reason', 'error');
+    setBusy(true);
+    try {
+      await apiPost(`/api/hms/anc/pregnancies/${selected.id}/refer-doctor`, {
+        reason,
+        urgency: doctorRef.urgency || 'urgent',
+      });
+      notify('Referred to doctor — pending review in OPD inbox');
+      setDoctorRef({ reason: '', urgency: 'urgent' });
+      await load();
+      await open(selected);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -279,10 +328,15 @@ export default function AncPortal() {
                   <Td>{r.ga_weeks != null ? `${r.ga_weeks}w` : '—'}</Td>
                   <Td>{r.edd || '—'}</Td>
                   <Td>
-                    <StatusChip
-                      status={r.high_risk ? 'urgent' : 'done'}
-                      label={r.high_risk ? `High · ${(r.high_risk_reasons || []).slice(0, 2).join(', ')}` : 'Normal'}
-                    />
+                    <div className="flex flex-col gap-1">
+                      <StatusChip
+                        status={r.high_risk ? 'urgent' : 'done'}
+                        label={r.high_risk ? `High · ${(r.high_risk_reasons || []).slice(0, 2).join(', ')}` : 'Normal'}
+                      />
+                      {r.referral_status_label ? (
+                        <StatusChip status="urgent" label={r.referral_status_label} />
+                      ) : null}
+                    </div>
                   </Td>
                 </TableRow>
               ))}
@@ -310,6 +364,11 @@ export default function AncPortal() {
                   canAccessHiv: hivOk,
                   restricted: selected.hiv_restricted,
                 })}
+                {selected.hb_g_dl != null ? ` · Hb ${selected.hb_g_dl}` : ''}
+              </p>
+              <p className="text-xs text-text-muted">
+                Registration BG / HIV / Hb are not verified lab results — treat Lab portal values as Unverified until
+                Verified.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Input label="BP systolic" value={form.bp_systolic} onChange={(e) => setForm({ ...form, bp_systolic: e.target.value })} />
@@ -317,10 +376,42 @@ export default function AncPortal() {
                 <Input label="Weight kg" value={form.weight_kg} onChange={(e) => setForm({ ...form, weight_kg: e.target.value })} />
                 <Input label="Fundal ht cm" value={form.fundal_height_cm} onChange={(e) => setForm({ ...form, fundal_height_cm: e.target.value })} />
                 <Input label="Fetal HR" value={form.fetal_heart_rate} onChange={(e) => setForm({ ...form, fetal_heart_rate: e.target.value })} />
+                <Input label="Hb g/dL" value={form.hb_g_dl} onChange={(e) => setForm({ ...form, hb_g_dl: e.target.value })} />
                 <Input label="Presentation" value={form.presentation} onChange={(e) => setForm({ ...form, presentation: e.target.value })} />
                 <Input label="Oedema" value={form.oedema} onChange={(e) => setForm({ ...form, oedema: e.target.value })} />
-                <Input label="Next visit" type="date" value={form.next_visit_date} onChange={(e) => setForm({ ...form, next_visit_date: e.target.value })} />
+                {!likelyHighRisk ? (
+                  <Input
+                    label="Next visit"
+                    type="date"
+                    value={form.next_visit_date}
+                    onChange={(e) => setForm({ ...form, next_visit_date: e.target.value })}
+                  />
+                ) : null}
               </div>
+              {likelyHighRisk ? (
+                <div className="space-y-2 rounded-md border border-[#A3162E]/40 bg-[#FDE7EA] p-3">
+                  <p className="text-sm font-semibold text-[#A3162E]">
+                    High-risk — care plan required (blocks routine 4-week auto-book)
+                  </p>
+                  <Input
+                    label="Care plan actions"
+                    value={form.care_plan_actions}
+                    onChange={(e) => setForm({ ...form, care_plan_actions: e.target.value })}
+                    placeholder="e.g. FeSO4, review BP, ultrasound"
+                  />
+                  <Select
+                    label="Follow-up interval (days, max 14)"
+                    value={form.care_plan_interval_days}
+                    onChange={(e) => setForm({ ...form, care_plan_interval_days: e.target.value })}
+                    options={[
+                      { value: '3', label: '3 days' },
+                      { value: '7', label: '7 days' },
+                      { value: '10', label: '10 days' },
+                      { value: '14', label: '14 days' },
+                    ]}
+                  />
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-3 text-sm">
                 {[
                   ['iptp_given', 'IPTp'],
@@ -336,9 +427,47 @@ export default function AncPortal() {
               </div>
               <Input label="Danger signs / notes" value={form.danger_signs} onChange={(e) => setForm({ ...form, danger_signs: e.target.value })} />
               {canEdit ? (
+                <div className="space-y-2 rounded-md border border-border p-3">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Refer to doctor (OPD inbox)</p>
+                  <Input
+                    label="Referral reason"
+                    value={doctorRef.reason}
+                    onChange={(e) => setDoctorRef({ ...doctorRef, reason: e.target.value })}
+                    placeholder={form.danger_signs || 'Why does this mother need a doctor?'}
+                  />
+                  <Select
+                    label="Urgency"
+                    value={doctorRef.urgency}
+                    onChange={(e) => setDoctorRef({ ...doctorRef, urgency: e.target.value })}
+                    options={[
+                      { value: 'routine', label: 'Routine' },
+                      { value: 'urgent', label: 'Urgent' },
+                      { value: 'emergency', label: 'Emergency' },
+                    ]}
+                  />
+                </div>
+              ) : null}
+              {referralHistory.length ? (
+                <div className="space-y-1 text-sm">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Doctor referral trail</p>
+                  {referralHistory.slice(0, 5).map((ref) => (
+                    <div key={ref.id} className="rounded border border-border px-2 py-1">
+                      <StatusChip status={ref.status === 'completed' ? 'done' : 'urgent'} label={ref.status_label || ref.status} />
+                      <span className="ml-2 text-text-secondary">{ref.reason}</span>
+                      {ref.outcome ? (
+                        <div className="text-xs text-text-muted">Outcome: {ref.outcome}</div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {canEdit ? (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" disabled={busy} onClick={saveVisit}>
                     Save visit
+                  </Button>
+                  <Button type="button" variant="secondary" disabled={busy} onClick={referDoctor}>
+                    Refer to doctor
                   </Button>
                   <Button type="button" variant="secondary" disabled={busy} onClick={refer}>
                     Refer to maternity

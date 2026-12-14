@@ -47,9 +47,16 @@ const STATUS_STEP = {
 
 function mapStatusChip(status) {
   if (['verified', 'sent', 'completed'].includes(status)) return 'done';
-  if (status === 'result_entered' || status === 'in_progress') return 'in-progress';
+  if (status === 'result_entered' || status === 'resulted' || status === 'Unverified') return 'urgent';
+  if (status === 'in_progress') return 'in-progress';
   if (status === 'requested' || status === 'sample_collected') return 'waiting';
   return 'waiting';
+}
+
+function orderStatusLabel(o) {
+  if (o.display_status) return o.display_status;
+  if (['result_entered', 'resulted'].includes(o.status)) return 'Unverified';
+  return o.status;
 }
 
 export default function LabPortal() {
@@ -67,6 +74,13 @@ export default function LabPortal() {
   const [showCatalogue, setShowCatalogue] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
+  const [criticalForm, setCriticalForm] = useState({
+    notified_name: '',
+    channel: 'phone',
+    read_back_confirmed: false,
+    notes: '',
+  });
+  const [criticalComms, setCriticalComms] = useState([]);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -108,6 +122,19 @@ export default function LabPortal() {
     };
   }, [worklist]);
 
+  const loadCriticalComms = async (orderId) => {
+    if (!orderId) {
+      setCriticalComms([]);
+      return;
+    }
+    try {
+      const list = await apiGet(`/api/hms/lab/orders/${orderId}/critical-comms`);
+      setCriticalComms(Array.isArray(list) ? list : []);
+    } catch {
+      setCriticalComms([]);
+    }
+  };
+
   const openOrder = (row) => {
     setSelected(row);
     const item =
@@ -117,6 +144,13 @@ export default function LabPortal() {
     const r = item?.result;
     const result = Array.isArray(r) ? r[0] : r;
     setResultValue(result?.value || '');
+    setCriticalForm({
+      notified_name: '',
+      channel: 'phone',
+      read_back_confirmed: false,
+      notes: '',
+    });
+    loadCriticalComms(row.id);
   };
 
   const advance = async (status) => {
@@ -166,7 +200,42 @@ export default function LabPortal() {
     setBusy(true);
     try {
       await apiPost(`/api/hms/lab/orders/${selected.id}/send`, {});
-      notify('Sent to requester');
+      notify('Sent to requester (in-app notified)');
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeItem = (selected?.items || []).find((i) => i.id === activeItemId);
+  const activeResult = (() => {
+    const r = activeItem?.result;
+    return Array.isArray(r) ? r[0] : r;
+  })();
+  const isCriticalActive = Boolean(activeResult?.is_critical);
+
+  const saveCriticalNotify = async () => {
+    if (!activeItemId) return;
+    if (!criticalForm.notified_name.trim()) return notify('Who was notified?', 'error');
+    if (!criticalForm.read_back_confirmed) return notify('Confirm read-back', 'error');
+    setBusy(true);
+    try {
+      await apiPost(`/api/hms/lab/items/${activeItemId}/critical-notify`, {
+        notified_name: criticalForm.notified_name.trim(),
+        channel: criticalForm.channel,
+        read_back_confirmed: true,
+        notes: criticalForm.notes || null,
+      });
+      notify('Critical notification recorded');
+      setCriticalForm({
+        notified_name: '',
+        channel: 'phone',
+        read_back_confirmed: false,
+        notes: '',
+      });
+      if (selected?.id) await loadCriticalComms(selected.id);
       await load();
     } catch (err) {
       notify(err.message, 'error');
@@ -375,7 +444,7 @@ export default function LabPortal() {
                       {truncateNotes(o.notes)}
                     </Td>
                     <Td>
-                      <StatusChip status={mapStatusChip(o.status)} label={o.status} />
+                      <StatusChip status={mapStatusChip(orderStatusLabel(o))} label={orderStatusLabel(o)} />
                     </Td>
                   </TableRow>
                 );
@@ -396,7 +465,8 @@ export default function LabPortal() {
           ) : (
             <>
               <p className="text-sm">
-                <span className="font-semibold">{selected.request_no}</span> · {selected.status}
+                <span className="font-semibold">{selected.request_no}</span>{' '}
+                <StatusChip status={mapStatusChip(orderStatusLabel(selected))} label={orderStatusLabel(selected)} />
                 {String(selected.priority || '').toLowerCase() === 'stat' ||
                 String(selected.priority || '').toLowerCase() === 'urgent' ? (
                   <>
@@ -459,12 +529,69 @@ export default function LabPortal() {
                 value={resultValue}
                 onChange={(e) => setResultValue(e.target.value)}
               />
+              {activeResult?.value != null && !activeResult?.locked ? (
+                <StatusChip status="urgent" label="Unverified — not clinically final" />
+              ) : null}
+              {activeResult?.locked ? <StatusChip status="done" label="Verified" /> : null}
+              {isCriticalActive ? (
+                <div className="space-y-2 rounded-lg border border-[#A3162E]/40 bg-[#FDE7EA] p-3">
+                  <p className="text-sm font-semibold text-[#A3162E]">Critical result — notify clinician</p>
+                  <Input
+                    label="Who was notified"
+                    value={criticalForm.notified_name}
+                    onChange={(e) => setCriticalForm({ ...criticalForm, notified_name: e.target.value })}
+                    placeholder="Doctor / midwife name"
+                  />
+                  <Select
+                    label="Channel"
+                    value={criticalForm.channel}
+                    onChange={(e) => setCriticalForm({ ...criticalForm, channel: e.target.value })}
+                    options={[
+                      { value: 'phone', label: 'Phone' },
+                      { value: 'in_person', label: 'In person' },
+                      { value: 'in_app', label: 'In-app' },
+                      { value: 'other', label: 'Other' },
+                    ]}
+                  />
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={criticalForm.read_back_confirmed}
+                      onChange={(e) =>
+                        setCriticalForm({ ...criticalForm, read_back_confirmed: e.target.checked })
+                      }
+                    />
+                    Read-back confirmed
+                  </label>
+                  <Input
+                    label="Notes (optional)"
+                    value={criticalForm.notes}
+                    onChange={(e) => setCriticalForm({ ...criticalForm, notes: e.target.value })}
+                  />
+                  <Button type="button" disabled={busy} onClick={saveCriticalNotify}>
+                    Record critical notification
+                  </Button>
+                  {criticalComms.length ? (
+                    <ul className="space-y-1 text-xs text-[#7A1224]">
+                      {criticalComms.map((c) => (
+                        <li key={c.id}>
+                          {c.notified_name} via {c.channel} · read-back{' '}
+                          {c.read_back_confirmed ? 'yes' : 'no'} ·{' '}
+                          {c.notified_at ? new Date(c.notified_at).toLocaleString() : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-[#7A1224]">No critical notifications recorded yet — required before Send.</p>
+                  )}
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" disabled={busy} onClick={saveResult}>
                   Save draft
                 </Button>
                 <Button type="button" variant="primary" disabled={busy || !canVerify} onClick={verify}>
-                  Verify & send (supervisor)
+                  Verify (supervisor)
                 </Button>
               </div>
               {!canVerify && (

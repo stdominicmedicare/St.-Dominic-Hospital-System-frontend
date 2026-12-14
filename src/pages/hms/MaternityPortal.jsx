@@ -24,6 +24,23 @@ import { apiGet, apiPost } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getFlags, getPortalAccess } from '../../permissions/hmsPermissions';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
+import PartographChart from '../../components/hms/PartographChart';
+
+/** Default matches backend PARTOGRAPH_FHR_INTERVAL_MIN */
+const FHR_INTERVAL_MIN = 30;
+
+function normalizePartographPayload(payload) {
+  if (Array.isArray(payload)) {
+    return { entries: payload, overdue: false, minutes_overdue: 0, next_check_at: null, interval_min: FHR_INTERVAL_MIN };
+  }
+  return {
+    entries: payload?.entries || [],
+    overdue: Boolean(payload?.overdue),
+    minutes_overdue: payload?.minutes_overdue || 0,
+    next_check_at: payload?.next_check_at || null,
+    interval_min: payload?.interval_min || FHR_INTERVAL_MIN,
+  };
+}
 
 const STEPS = ['Admitted', 'In labour · partograph', 'Delivered', '→ Postnatal', 'Discharged'];
 
@@ -48,6 +65,12 @@ export default function MaternityPortal() {
   const [board, setBoard] = useState([]);
   const [selected, setSelected] = useState(null);
   const [partograph, setPartograph] = useState([]);
+  const [pgMeta, setPgMeta] = useState({
+    overdue: false,
+    minutes_overdue: 0,
+    next_check_at: null,
+    interval_min: FHR_INTERVAL_MIN,
+  });
   const [patients, setPatients] = useState([]);
   const [showAdmit, setShowAdmit] = useState(false);
   const [showDelivery, setShowDelivery] = useState(false);
@@ -104,19 +127,41 @@ export default function MaternityPortal() {
     return () => clearTimeout(t);
   }, [toast.show]);
 
+  const loadPartograph = async (admissionId) => {
+    const payload = await apiGet(`/api/hms/maternity/${admissionId}/partograph`);
+    const norm = normalizePartographPayload(payload);
+    setPartograph(norm.entries);
+    setPgMeta(norm);
+    const urgent = [...norm.entries].reverse().find((p) => p.alert && p.alert !== 'On track');
+    if (urgent) setLastAlert({ alert: urgent.alert, urgent: true });
+    return norm;
+  };
+
   const openBed = async (row) => {
     if (!row?.id) return;
     setSelected(row);
     setLastAlert(null);
     try {
-      const entries = await apiGet(`/api/hms/maternity/${row.id}/partograph`);
-      setPartograph(entries || []);
-      const urgent = [...(entries || [])].reverse().find((p) => p.alert && p.alert !== 'On track');
-      if (urgent) setLastAlert({ alert: urgent.alert, urgent: true });
+      await loadPartograph(row.id);
     } catch {
       setPartograph([]);
+      setPgMeta({
+        overdue: false,
+        minutes_overdue: 0,
+        next_check_at: null,
+        interval_min: FHR_INTERVAL_MIN,
+      });
     }
   };
+
+  // REQ-6: poll overdue status while a bed is open
+  useEffect(() => {
+    if (!selected?.id) return undefined;
+    const id = setInterval(() => {
+      loadPartograph(selected.id).catch(() => {});
+    }, 60000);
+    return () => clearInterval(id);
+  }, [selected?.id]);
 
   const doAdmit = async () => {
     setBusy(true);
@@ -155,7 +200,7 @@ export default function MaternityPortal() {
         expected: entry.expected_cervix_cm,
       });
       notify(entry.urgent ? `Alert: ${entry.alert}` : entry.alert || 'On track', entry.urgent ? 'error' : 'success');
-      setPartograph(await apiGet(`/api/hms/maternity/${selected.id}/partograph`));
+      await loadPartograph(selected.id);
       await load();
     } catch (err) {
       notify(err.message, 'error');
@@ -237,10 +282,10 @@ export default function MaternityPortal() {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {board
-          .filter((b) => b.bed && /^L[1-4]$/.test(b.bed))
+          .filter((b) => b.bed && (/^L[1-4]$/.test(b.bed) || b.status !== 'free'))
           .map((b) => (
             <button
-              key={b.bed}
+              key={b.id || b.bed}
               type="button"
               className="rounded-lg border border-border bg-surface p-4 text-left hover:border-primary"
               onClick={() => openBed(b)}
@@ -285,10 +330,28 @@ export default function MaternityPortal() {
               </span>
               <span>·</span>
               <span>
-                Action line: expect ~1 cm/hour after 4 cm · FHR alert &lt;110 or &gt;160
+                FHR / cervix every {pgMeta.interval_min || FHR_INTERVAL_MIN} min · Action line ~1 cm/h after 4 cm ·
+                FHR alert &lt;110 or &gt;160
               </span>
               {boardUrgent ? <StatusChip status="urgent" label="Action / FHR alert" /> : null}
+              {pgMeta.overdue ? (
+                <StatusChip status="urgent" label={`OVERDUE · ${pgMeta.minutes_overdue}m`} />
+              ) : null}
             </div>
+            {pgMeta.overdue ? (
+              <div className="mb-3 rounded-lg border border-red-400 bg-red-50 px-3 py-2 text-sm font-semibold text-red-900">
+                Observation overdue — last FHR/cervix check exceeded {pgMeta.interval_min || FHR_INTERVAL_MIN}{' '}
+                minutes
+                {pgMeta.next_check_at
+                  ? ` (due ${new Date(pgMeta.next_check_at).toLocaleTimeString()})`
+                  : ''}
+                . Record a new entry now.
+              </div>
+            ) : pgMeta.next_check_at ? (
+              <p className="mb-2 text-xs text-text-muted">
+                Next check due {new Date(pgMeta.next_check_at).toLocaleTimeString()}
+              </p>
+            ) : null}
             {lastAlert ? (
               <div
                 className={`mb-3 rounded-lg border px-3 py-2 text-sm ${
@@ -302,6 +365,11 @@ export default function MaternityPortal() {
                 {lastAlert.expected != null ? ` · expected cervix ~${Number(lastAlert.expected).toFixed(1)} cm` : ''}
               </div>
             ) : null}
+            <PartographChart
+              className="mb-3"
+              entries={partograph}
+              admittedAt={selected.admitted_at}
+            />
             <Table>
               <TableHead>
                 <TableRow>
@@ -334,7 +402,7 @@ export default function MaternityPortal() {
                 {!partograph.length ? (
                   <TableRow>
                     <Td colSpan={6} className="text-text-muted">
-                      No entries yet — record cervix, FHR and contractions every hour.
+                      No entries yet — record cervix, FHR and contractions every {FHR_INTERVAL_MIN} minutes.
                     </Td>
                   </TableRow>
                 ) : null}

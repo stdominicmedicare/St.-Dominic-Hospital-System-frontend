@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   Input,
+  Select,
   Table,
   TableHead,
   TableBody,
@@ -62,6 +63,8 @@ export default function PncPortal() {
     jaundice: '',
     danger_signs: '',
   });
+  const [doctorUrgency, setDoctorUrgency] = useState('urgent');
+  const [referralHistory, setReferralHistory] = useState([]);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -107,13 +110,53 @@ export default function PncPortal() {
       });
       notify(
         res.visit?.is_urgent
-          ? 'URGENT danger signs — refer to doctor'
+          ? 'URGENT danger signs — use Refer to doctor'
           : selected.visit_code === 'pnc4_week6'
             ? 'Week-6 saved · link FP & immunization'
             : 'PNC visit saved'
       );
-      setSelected(null);
+      if (!res.visit?.is_urgent) setSelected(null);
       await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectVisit = async (row) => {
+    setSelected(row);
+    setDoctorUrgency('urgent');
+    if (!row?.mother_id) {
+      setReferralHistory([]);
+      return;
+    }
+    try {
+      const list = await apiGet(
+        `/api/hms/pnc/referrals?patient_id=${encodeURIComponent(row.mother_id)}&source_module=pnc`
+      );
+      setReferralHistory(Array.isArray(list) ? list : []);
+    } catch {
+      setReferralHistory([]);
+    }
+  };
+
+  const referDoctor = async () => {
+    if (!selected) return;
+    const reason = (form.danger_signs || '').trim() || 'PNC danger signs — refer to doctor';
+    setBusy(true);
+    try {
+      await apiPost('/api/hms/pnc/refer-doctor', {
+        patient_id: selected.mother_id,
+        mother_id: selected.mother_id,
+        schedule_id: selected.id,
+        reason,
+        urgency: doctorUrgency || 'urgent',
+        danger_signs: form.danger_signs,
+      });
+      notify('Referred to doctor — pending review in OPD inbox');
+      await load();
+      await selectVisit(selected);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -155,7 +198,7 @@ export default function PncPortal() {
             </TableHead>
             <TableBody>
               {rows.map((r) => (
-                <TableRow key={r.id} className="cursor-pointer" onClick={() => setSelected(r)}>
+                <TableRow key={r.id} className="cursor-pointer" onClick={() => selectVisit(r)}>
                   <Td>{r.mother?.full_name || '—'}</Td>
                   <Td>{r.baby?.full_name || r.baby?.mrn || '—'}</Td>
                   <Td>
@@ -163,16 +206,21 @@ export default function PncPortal() {
                     <div className="text-xs text-text-muted">{r.visit_code}</div>
                   </Td>
                   <Td>
-                    <StatusChip
-                      status={chipStatus(r)}
-                      label={
-                        r.days_late > 0
-                          ? `Missed · ${r.days_late}d`
-                          : r.status === 'arrived'
-                            ? 'Arrived'
-                            : 'Booked'
-                      }
-                    />
+                    <div className="flex flex-col gap-1">
+                      <StatusChip
+                        status={chipStatus(r)}
+                        label={
+                          r.days_late > 0
+                            ? `Missed · ${r.days_late}d`
+                            : r.status === 'arrived'
+                              ? 'Arrived'
+                              : 'Booked'
+                        }
+                      />
+                      {r.referral_status_label ? (
+                        <StatusChip status="urgent" label={r.referral_status_label} />
+                      ) : null}
+                    </div>
                   </Td>
                 </TableRow>
               ))}
@@ -216,9 +264,38 @@ export default function PncPortal() {
               </div>
               <Input label="Danger signs" value={form.danger_signs} onChange={(e) => setForm({ ...form, danger_signs: e.target.value })} />
               {canEdit ? (
+                <Select
+                  label="Doctor referral urgency"
+                  value={doctorUrgency}
+                  onChange={(e) => setDoctorUrgency(e.target.value)}
+                  options={[
+                    { value: 'routine', label: 'Routine' },
+                    { value: 'urgent', label: 'Urgent' },
+                    { value: 'emergency', label: 'Emergency' },
+                  ]}
+                />
+              ) : null}
+              {referralHistory.length ? (
+                <div className="space-y-1 text-sm">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Doctor referral trail</p>
+                  {referralHistory.slice(0, 5).map((ref) => (
+                    <div key={ref.id} className="rounded border border-border px-2 py-1">
+                      <StatusChip status={ref.status === 'completed' ? 'done' : 'urgent'} label={ref.status_label || ref.status} />
+                      <span className="ml-2 text-text-secondary">{ref.reason}</span>
+                      {ref.outcome ? (
+                        <div className="text-xs text-text-muted">Outcome: {ref.outcome}</div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {canEdit ? (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" disabled={busy} onClick={save}>
                     {selected.visit_code === 'pnc4_week6' ? 'Save · link FP & vaccines' : 'Save visit'}
+                  </Button>
+                  <Button type="button" variant="secondary" disabled={busy} onClick={referDoctor}>
+                    Refer to doctor
                   </Button>
                   {selected.visit_code === 'pnc4_week6' ? (
                     <>

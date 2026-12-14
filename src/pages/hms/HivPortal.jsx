@@ -3,6 +3,7 @@
  * Lists mask names (ART no.) unless portal access is full.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import KpiTile from '../../components/common/KpiTile';
 import StatusChip from '../../components/common/StatusChip';
@@ -30,6 +31,7 @@ const TABS = [
   { id: 'hts', label: 'Testing (HTS)' },
   { id: 'art', label: 'ART clients' },
   { id: 'vl', label: 'Viral load' },
+  { id: 'hei', label: 'HEI infants' },
   { id: 'refills', label: 'Refills' },
 ];
 
@@ -54,13 +56,19 @@ export default function HivPortal() {
   const canEdit = ['edit', 'full'].includes(access);
   // Spec: counsellor / doctor / pharmacist with HIV flag may see client names.
   const showNames = ['edit', 'full'].includes(access);
+  const [searchParams] = useSearchParams();
 
-  const [tab, setTab] = useState('art');
+  const [tab, setTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return TABS.some((x) => x.id === t) ? t : 'art';
+  });
   const [kpis, setKpis] = useState(null);
   const [hts, setHts] = useState([]);
   const [clients, setClients] = useState([]);
   const [vlRows, setVlRows] = useState([]);
   const [refills, setRefills] = useState([]);
+  const [heiRows, setHeiRows] = useState([]);
+  const [heiSelected, setHeiSelected] = useState(null);
   const [patients, setPatients] = useState([]);
   const [selected, setSelected] = useState(null);
   const [showHts, setShowHts] = useState(false);
@@ -96,12 +104,13 @@ export default function HivPortal() {
 
   const load = useCallback(async () => {
     try {
-      const [k, h, a, v, r, pts] = await Promise.all([
+      const [k, h, a, v, r, hei, pts] = await Promise.all([
         apiGet('/api/hms/hiv/kpis'),
         apiGet('/api/hms/hiv/hts'),
         apiGet('/api/hms/hiv/art?status=active'),
         apiGet('/api/hms/hiv/viral-load'),
         apiGet('/api/hms/hiv/refills'),
+        apiGet('/api/hms/hiv/hei').catch(() => []),
         apiGet('/api/hms/patients?limit=100').catch(() => []),
       ]);
       setKpis(k);
@@ -109,6 +118,7 @@ export default function HivPortal() {
       setClients(a || []);
       setVlRows(v || []);
       setRefills(r || []);
+      setHeiRows(Array.isArray(hei) ? hei : []);
       setPatients(pts || []);
     } catch (err) {
       notify(err.message, 'error');
@@ -118,6 +128,11 @@ export default function HivPortal() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t && TABS.some((x) => x.id === t)) setTab(t);
+  }, [searchParams]);
 
   useEffect(() => {
     if (!toast.show) return undefined;
@@ -272,8 +287,9 @@ export default function HivPortal() {
 
       <WorkflowStepper steps={STEPS} currentStep={tab === 'hts' ? 0 : tab === 'art' ? 1 : tab === 'vl' ? 2 : 3} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KpiTile label="Clients on ART" value={kpis?.clients_on_art ?? '—'} />
+        <KpiTile label="HEI infants" value={heiRows.length} />
         <KpiTile label="Refills due today" value={kpis?.refills_due_today ?? '—'} />
         <KpiTile
           label="Viral load suppressed"
@@ -470,6 +486,146 @@ export default function HivPortal() {
             </TableBody>
           </Table>
         </Card>
+      ) : null}
+
+      {tab === 'hei' ? (
+        <div className="grid gap-4 lg:grid-cols-5">
+          <Card title="HEI enrollments (HIV-exposed infants)" className="lg:col-span-3">
+            <p className="mb-2 text-xs text-text-muted">
+              Visible only with HIV access. Infant test schedule + prophylaxis from mother–baby delivery link.
+            </p>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <Th>Infant</Th>
+                  <Th>Open tests</Th>
+                  <Th>Prophylaxis</Th>
+                  <Th>Status</Th>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {heiRows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    className="cursor-pointer"
+                    onClick={async () => {
+                      try {
+                        setHeiSelected(await apiGet(`/api/hms/hiv/hei/${row.id}`));
+                      } catch (err) {
+                        notify(err.message, 'error');
+                      }
+                    }}
+                  >
+                    <Td>
+                      <div className="font-medium">{row.patient_label || row.display_id}</div>
+                      <div className="text-xs text-text-muted">{row.baby?.mrn || ''}</div>
+                    </Td>
+                    <Td>{row.open_tests ?? '—'}</Td>
+                    <Td>{row.open_doses ?? '—'}</Td>
+                    <Td>
+                      <StatusChip
+                        status={row.overdue ? 'urgent' : row.due_today ? 'waiting' : 'done'}
+                        label={row.overdue ? 'Overdue' : row.due_today ? 'Due' : 'On track'}
+                      />
+                    </Td>
+                  </TableRow>
+                ))}
+                {!heiRows.length ? (
+                  <TableRow>
+                    <Td colSpan={4} className="text-text-muted">
+                      No HEI enrollments — created automatically when an HIV+ mother delivers a live birth.
+                    </Td>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </Card>
+          <Card title="HEI detail" className="lg:col-span-2">
+            {heiSelected ? (
+              <div className="space-y-3 text-sm">
+                <p className="font-medium">{heiSelected.patient_label || heiSelected.display_id}</p>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-text-muted">Tests</p>
+                  <ul className="mt-1 space-y-1">
+                    {(heiSelected.tests || []).map((t) => (
+                      <li key={t.id} className="flex flex-wrap items-center gap-2">
+                        <StatusChip status={t.status === 'done' ? 'done' : 'waiting'} label={t.status} />
+                        <span>
+                          {t.label || t.test_code} · due {t.due_date}
+                          {t.result ? ` · ${t.result}` : ''}
+                        </span>
+                        {canEdit && t.status !== 'done' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await apiPost(`/api/hms/hiv/hei/${heiSelected.id}/tests`, {
+                                  test_id: t.id,
+                                  result: 'negative',
+                                });
+                                notify('HEI test recorded');
+                                setHeiSelected(await apiGet(`/api/hms/hiv/hei/${heiSelected.id}`));
+                                await load();
+                              } catch (err) {
+                                notify(err.message, 'error');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            Record neg.
+                          </Button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-text-muted">Prophylaxis</p>
+                  <ul className="mt-1 space-y-1">
+                    {(heiSelected.prophylaxis || []).map((d) => (
+                      <li key={d.id} className="flex flex-wrap items-center gap-2">
+                        <StatusChip status={d.status === 'given' ? 'done' : 'waiting'} label={d.status} />
+                        <span>
+                          {d.label || d.dose_code} · {d.regimen || ''} · due {d.due_date}
+                        </span>
+                        {canEdit && d.status !== 'given' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await apiPost(`/api/hms/hiv/hei/${heiSelected.id}/prophylaxis`, {
+                                  dose_id: d.id,
+                                });
+                                notify('Prophylaxis dose recorded');
+                                setHeiSelected(await apiGet(`/api/hms/hiv/hei/${heiSelected.id}`));
+                                await load();
+                              } catch (err) {
+                                notify(err.message, 'error');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            Mark given
+                          </Button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-text-muted">Select an HEI infant.</p>
+            )}
+          </Card>
+        </div>
       ) : null}
 
       {tab === 'refills' ? (

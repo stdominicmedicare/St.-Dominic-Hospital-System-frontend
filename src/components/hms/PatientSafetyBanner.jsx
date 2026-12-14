@@ -21,7 +21,16 @@ function formatLabs(keyLabs) {
         const name = lab.name || lab.test || lab.code || '';
         const value = lab.value != null ? String(lab.value) : '';
         const unit = lab.unit ? ` ${lab.unit}` : '';
-        const line = [name, value ? `${value}${unit}` : ''].filter(Boolean).join(': ');
+        const final =
+          lab.locked === true ||
+          ['verified', 'sent', 'completed'].includes(String(lab.status || lab.verification_status || ''));
+        const badge =
+          value && !final
+            ? ' [Unverified]'
+            : final
+              ? ' [Verified]'
+              : '';
+        const line = [name, value ? `${value}${unit}${badge}` : ''].filter(Boolean).join(': ');
         return line || null;
       })
       .filter(Boolean);
