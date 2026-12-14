@@ -417,6 +417,17 @@ export default function LabPortal() {
               ) : (
                 <p className="text-xs text-text-muted">No clinical notes on this request.</p>
               )}
+              {selected.payment?.status === 'payment_required' ? (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  <StatusChip status="urgent" label="Payment required" />
+                  <p className="mt-1">
+                    OPD cash: collect in Billing before sample collection (urgent/STAT, ANC, inpatient, and insured are
+                    exceptions).
+                  </p>
+                </div>
+              ) : selected.payment?.label ? (
+                <StatusChip status="done" label={selected.payment.label} />
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => advance('sample_collected')}>
                   Sample collected

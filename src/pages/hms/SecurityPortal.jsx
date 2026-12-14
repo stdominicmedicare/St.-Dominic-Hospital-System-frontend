@@ -9,6 +9,7 @@ import StatusChip from '../../components/common/StatusChip';
 import {
   Button,
   Card,
+  Input,
   Select,
   Table,
   TableHead,
@@ -18,7 +19,7 @@ import {
   Td,
   Toast,
 } from '../../components/common';
-import { apiGet, apiPost, apiDownload } from '../../services/api';
+import { apiGet, apiPost, apiPatch, apiDownload } from '../../services/api';
 
 const ACTION_GROUPS = [
   { value: '', label: 'All actions' },
@@ -55,6 +56,10 @@ export default function SecurityPortal() {
   const [policy, setPolicy] = useState(null);
   const [backups, setBackups] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [dp, setDp] = useState(null);
+  const [sars, setSars] = useState([]);
+  const [sarForm, setSarForm] = useState({ requester_name: '', requester_email: '', request_type: 'access' });
   const [actionGroup, setActionGroup] = useState('');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
@@ -64,16 +69,22 @@ export default function SecurityPortal() {
   const load = useCallback(async () => {
     try {
       const qs = actionGroup ? `?action_group=${encodeURIComponent(actionGroup)}&limit=100` : '?limit=100';
-      const [k, p, b, a] = await Promise.all([
+      const [k, p, b, a, al, d, s] = await Promise.all([
         apiGet('/api/hms/security/kpis'),
         apiGet('/api/hms/security/policy'),
         apiGet('/api/hms/security/backups'),
         apiGet(`/api/hms/security/audit${qs}`),
+        apiGet('/api/hms/security/alerts').catch(() => ({ alerts: [] })),
+        apiGet('/api/hms/security/data-protection').catch(() => null),
+        apiGet('/api/hms/security/subject-requests').catch(() => ({ requests: [] })),
       ]);
       setKpis(k);
       setPolicy(p);
       setBackups(b);
       setLogs(a.logs || []);
+      setAlerts(al.alerts || []);
+      setDp(d);
+      setSars(s.requests || []);
     } catch (err) {
       notify(err.message, 'error');
     }
@@ -117,6 +128,51 @@ export default function SecurityPortal() {
     try {
       const res = await apiPost('/api/hms/security/backups/test-restore', { passed: true });
       notify(res.event?.message || 'Test restore logged');
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setAlertStatus = async (id, status) => {
+    setBusy(true);
+    try {
+      await apiPatch(`/api/hms/security/alerts/${id}`, { status });
+      notify(`Alert ${status}`);
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveDpLead = async () => {
+    setBusy(true);
+    try {
+      await apiPatch('/api/hms/security/data-protection', {
+        dp_lead_name: dp?.dp_lead_name || '',
+        dp_lead_email: dp?.dp_lead_email || '',
+        retention_json: dp?.retention_json,
+      });
+      notify('Data protection settings saved');
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createSar = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await apiPost('/api/hms/security/subject-requests', sarForm);
+      notify('Subject-access request logged (30-day due)');
+      setSarForm({ requester_name: '', requester_email: '', request_type: 'access' });
       await load();
     } catch (err) {
       notify(err.message, 'error');
@@ -182,6 +238,61 @@ export default function SecurityPortal() {
         <KpiTile label="Audit events today" value={kpis?.audit_events_today ?? '—'} />
       </div>
 
+      <Card className="p-4 md:p-5">
+        <h2 className="mb-2 text-lg font-semibold">Security alert queue</h2>
+        <p className="mb-3 text-xs text-text-secondary">
+          Locked accounts and failed backups appear here with owner + status (not email-only).
+        </p>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHead>
+              <TableRow>
+                <Th>Alert</Th>
+                <Th>Status</Th>
+                <Th>Owner</Th>
+                <Th>Actions</Th>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {alerts.map((a) => (
+                <TableRow key={a.id}>
+                  <Td>
+                    <div className="text-sm font-medium">{a.title}</div>
+                    <div className="text-xs text-text-muted">{a.detail || a.alert_type}</div>
+                  </Td>
+                  <Td>
+                    <StatusChip
+                      status={a.status === 'resolved' ? 'done' : a.status === 'open' ? 'urgent' : 'waiting'}
+                      label={a.status}
+                    />
+                  </Td>
+                  <Td className="text-sm">{a.owner_name || '—'}</Td>
+                  <Td className="space-x-1">
+                    {a.status === 'open' ? (
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => setAlertStatus(a.id, 'acknowledged')}>
+                        Ack
+                      </Button>
+                    ) : null}
+                    {a.status !== 'resolved' ? (
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => setAlertStatus(a.id, 'resolved')}>
+                        Resolve
+                      </Button>
+                    ) : null}
+                  </Td>
+                </TableRow>
+              ))}
+              {!alerts.length ? (
+                <TableRow>
+                  <Td colSpan={4} className="text-text-secondary">
+                    No open alerts (apply migration if queue is empty after locks/failures).
+                  </Td>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+        </div>
+      </Card>
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Card className="p-4 md:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -207,7 +318,7 @@ export default function SecurityPortal() {
               <TableHead>
                 <TableRow>
                   <Th>Time</Th>
-                  <Th>User · role</Th>
+                  <Th>Name · ID · role</Th>
                   <Th>Action</Th>
                   <Th>Record</Th>
                   <Th>Details</Th>
@@ -226,8 +337,15 @@ export default function SecurityPortal() {
                     <TableRow key={l.id}>
                       <Td className="whitespace-nowrap text-sm">{fmtTime(l.created_at)}</Td>
                       <Td>
-                        <div className="text-sm">{l.actor_email || '—'}</div>
-                        <div className="text-xs text-text-secondary">{l.actor_role}</div>
+                        <div className="text-sm">
+                          {l.actor_full_name || l.actor_email || '—'}
+                          {l.actor_id ? (
+                            <span className="text-xs text-text-muted"> · {String(l.actor_id).slice(0, 8)}</span>
+                          ) : null}
+                        </div>
+                        <div className="text-xs text-text-secondary">
+                          {[l.actor_role, l.actor_email].filter(Boolean).join(' · ')}
+                        </div>
                       </Td>
                       <Td>
                         <StatusChip status={pill.status} label={pill.label} />
@@ -341,6 +459,59 @@ export default function SecurityPortal() {
                 </strong>
               </div>
             </div>
+          </Card>
+
+          <Card className="p-4 md:p-5">
+            <h2 className="mb-2 text-lg font-semibold">Data protection (REQ-197)</h2>
+            <p className="mb-2 text-xs text-text-secondary">Retention periods, named DP lead, subject-access request log.</p>
+            <div className="space-y-2 text-sm">
+              {dp?.retention_json
+                ? Object.entries(dp.retention_json).map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-2">
+                      <span className="text-text-secondary">{k.replace(/_/g, ' ')}</span>
+                      <strong>{String(v)}</strong>
+                    </div>
+                  ))
+                : null}
+              <Input
+                label="DP lead name"
+                value={dp?.dp_lead_name || ''}
+                onChange={(e) => setDp((d) => ({ ...(d || {}), dp_lead_name: e.target.value }))}
+              />
+              <Input
+                label="DP lead email"
+                value={dp?.dp_lead_email || ''}
+                onChange={(e) => setDp((d) => ({ ...(d || {}), dp_lead_email: e.target.value }))}
+              />
+              <Button type="button" variant="secondary" disabled={busy} onClick={saveDpLead}>
+                Save DP settings
+              </Button>
+            </div>
+            <form className="mt-4 space-y-2 border-t border-border pt-3" onSubmit={createSar}>
+              <p className="text-xs font-semibold">Log subject-access request</p>
+              <Input
+                label="Requester name"
+                value={sarForm.requester_name}
+                onChange={(e) => setSarForm((f) => ({ ...f, requester_name: e.target.value }))}
+                required
+              />
+              <Input
+                label="Requester email"
+                value={sarForm.requester_email}
+                onChange={(e) => setSarForm((f) => ({ ...f, requester_email: e.target.value }))}
+              />
+              <Button type="submit" disabled={busy} fullWidth>
+                Create SAR (due +30 days)
+              </Button>
+            </form>
+            <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto text-xs text-text-secondary">
+              {sars.map((r) => (
+                <li key={r.id}>
+                  {r.requester_name || '—'} · {r.status} · due {r.due_at ? new Date(r.due_at).toLocaleDateString() : '—'}
+                </li>
+              ))}
+              {!sars.length ? <li>No SAR requests yet.</li> : null}
+            </ul>
           </Card>
         </div>
       </div>

@@ -24,6 +24,7 @@ import {
 import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
+import { appointmentClinicLabel, canAccessHiv } from '../../utils/hivPrivacy';
 
 const STEPS = ['Booked', 'Reminded', 'Arrived', 'Seen', 'Missed → follow-up'];
 
@@ -34,7 +35,7 @@ const CLINICS = [
   { value: 'pnc', label: 'PNC' },
   { value: 'immunization', label: 'Immunization' },
   { value: 'fp', label: 'Family planning' },
-  { value: 'hiv', label: 'HIV' },
+  { value: 'hiv', label: 'Special clinic' },
 ];
 
 const CALL_OUTCOMES = [
@@ -60,9 +61,10 @@ function stepIndex(status) {
 }
 
 export default function AppointmentsPortal() {
-  const { role } = useAuthContext();
+  const { role, profile } = useAuthContext();
   const access = getPortalAccess(role, 'appointments');
   const canEdit = ['edit', 'full'].includes(access);
+  const hivOk = canAccessHiv(profile, role);
 
   const today = new Date().toISOString().slice(0, 10);
   const [tab, setTab] = useState('day'); // day | week | defaulters
@@ -365,6 +367,7 @@ export default function AppointmentsPortal() {
                     canEdit={canEdit}
                     busy={busy}
                     onStatus={setStatus}
+                    hivOk={hivOk}
                   />
                 </div>
               ))
@@ -376,6 +379,7 @@ export default function AppointmentsPortal() {
               canEdit={canEdit}
               busy={busy}
               onStatus={setStatus}
+              hivOk={hivOk}
             />
           )}
           <p className="text-xs text-text-muted">
@@ -390,9 +394,14 @@ export default function AppointmentsPortal() {
           {selected ? (
             <>
               <h2 className="text-lg font-semibold">
-                {selected.patient?.full_name || 'Patient'} · {(selected.clinic || '').toUpperCase()}
+                {selected.patient?.full_name || 'Patient'} ·{' '}
+                {selected.clinic_label || appointmentClinicLabel(selected.clinic)}
               </h2>
-              <p className="text-xs text-text-muted">{selected.patient?.mrn || '—'}</p>
+              <p className="text-xs text-text-muted">
+                {[selected.patient?.mrn, hivOk ? selected.patient?.phone || selected.reminder_phone : null]
+                  .filter(Boolean)
+                  .join(' · ') || '—'}
+              </p>
               <StatusChip status={chipFor(selected.hms_status)} label={selected.hms_status} />
               <p className="text-sm text-text-secondary">
                 {selected.slot_start || selected.scheduled_at
@@ -571,7 +580,7 @@ export default function AppointmentsPortal() {
   );
 }
 
-function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus }) {
+function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus, hivOk = false }) {
   return (
     <Table>
       <TableHead>
@@ -600,13 +609,18 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus })
             <Td>
               <div>{r.patient?.full_name || '—'}</div>
               <div className="text-xs text-text-muted">
-                {[r.patient?.mrn, r.patient?.phone || r.reminder_phone].filter(Boolean).join(' · ')}
+                {[
+                  r.patient?.mrn,
+                  r.clinic === 'hiv' && !hivOk ? null : r.patient?.phone || r.reminder_phone,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </div>
               {r.call_outcome ? (
                 <div className="text-xs text-text-secondary">Call: {r.call_outcome}</div>
               ) : null}
             </Td>
-            <Td className="uppercase">{r.clinic || 'opd'}</Td>
+            <Td>{r.clinic_label || appointmentClinicLabel(r.clinic)}</Td>
             <Td>{r.provider?.full_name || '—'}</Td>
             <Td>{r.reason || '—'}</Td>
             <Td>

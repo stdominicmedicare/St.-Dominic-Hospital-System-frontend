@@ -12,10 +12,19 @@ export const HMS_ROLES = {
   Laboratory: 'Laboratory',
   Pharmacy: 'Pharmacy',
   Accounts: 'Accounts',
+  HIVCounsellor: 'HIVCounsellor',
+  ARTDoctor: 'ARTDoctor',
+  BloodBankStaff: 'BloodBankStaff',
+  AmbulanceDriver: 'AmbulanceDriver',
+  ICUNurse: 'ICUNurse',
+  VolunteerCoordinator: 'VolunteerCoordinator',
+  Volunteer: 'Volunteer',
+  Patient: 'Patient',
 };
 
 export const APP_ROLE_TO_HMS = {
   Admin: HMS_ROLES.Administrator,
+  Administrator: HMS_ROLES.Administrator,
   Clerk: HMS_ROLES.Clerk,
   Receptionist: HMS_ROLES.Clerk,
   RecordsOfficer: HMS_ROLES.Clerk,
@@ -25,12 +34,18 @@ export const APP_ROLE_TO_HMS = {
   Laboratory: HMS_ROLES.Laboratory,
   Pharmacy: HMS_ROLES.Pharmacy,
   Accounts: HMS_ROLES.Accounts,
-  Patient: null,
-  Ambulance: null,
-  ICU: null,
-  BloodBank: null,
-  'Blood Bank': null,
-  Volunteer: null,
+  HIVCounsellor: HMS_ROLES.HIVCounsellor,
+  ARTDoctor: HMS_ROLES.ARTDoctor,
+  BloodBankStaff: HMS_ROLES.BloodBankStaff,
+  BloodBank: HMS_ROLES.BloodBankStaff,
+  'Blood Bank': HMS_ROLES.BloodBankStaff,
+  AmbulanceDriver: HMS_ROLES.AmbulanceDriver,
+  Ambulance: HMS_ROLES.AmbulanceDriver,
+  ICUNurse: HMS_ROLES.ICUNurse,
+  ICU: HMS_ROLES.ICUNurse,
+  VolunteerCoordinator: HMS_ROLES.VolunteerCoordinator,
+  Volunteer: HMS_ROLES.Volunteer,
+  Patient: HMS_ROLES.Patient,
   GeneralUser: null,
 };
 
@@ -135,6 +150,8 @@ export const PORTAL_MATRIX = {
     Laboratory: 'edit',
     Pharmacy: 'edit',
     Accounts: 'none',
+    HIVCounsellor: 'full',
+    ARTDoctor: 'full',
   },
   lab: {
     Administrator: 'full',
@@ -205,6 +222,8 @@ export const PORTAL_MATRIX = {
     Laboratory: 'none',
     Pharmacy: 'none',
     Accounts: 'none',
+    ARTDoctor: 'full',
+    HIVCounsellor: 'view',
   },
   icu: {
     Administrator: 'full',
@@ -215,6 +234,7 @@ export const PORTAL_MATRIX = {
     Laboratory: 'none',
     Pharmacy: 'none',
     Accounts: 'none',
+    ICUNurse: 'full',
   },
   ambulance: {
     Administrator: 'full',
@@ -225,6 +245,7 @@ export const PORTAL_MATRIX = {
     Laboratory: 'none',
     Pharmacy: 'none',
     Accounts: 'none',
+    AmbulanceDriver: 'full',
   },
   bloodbank: {
     Administrator: 'full',
@@ -235,6 +256,16 @@ export const PORTAL_MATRIX = {
     Laboratory: 'none',
     Pharmacy: 'none',
     Accounts: 'none',
+    BloodBankStaff: 'full',
+  },
+  volunteer: {
+    Administrator: 'full',
+    VolunteerCoordinator: 'edit',
+    Volunteer: 'view',
+  },
+  patient: {
+    Administrator: 'full',
+    Patient: 'view',
   },
 };
 

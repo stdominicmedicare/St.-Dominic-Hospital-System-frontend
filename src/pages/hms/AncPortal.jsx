@@ -24,6 +24,7 @@ import {
 import { apiGet, apiPost } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
+import { canAccessHiv, displayHivStatus } from '../../utils/hivPrivacy';
 
 const STEPS = ['REG', 'ANC 1', 'ANC 2–5', 'ANC 6–8', '→ Maternity'];
 
@@ -38,8 +39,9 @@ const CALL_OUTCOMES = [
 ];
 
 export default function AncPortal() {
-  const { role } = useAuthContext();
+  const { role, profile } = useAuthContext();
   const canEdit = ['edit', 'full'].includes(getPortalAccess(role, 'anc'));
+  const hivOk = canAccessHiv(profile, role);
   const [searchParams] = useSearchParams();
 
   const [kpis, setKpis] = useState(null);
@@ -304,7 +306,10 @@ export default function AncPortal() {
             <div className="space-y-3">
               <p className="text-sm text-text-secondary">
                 LMP {selected.lmp || '—'} → EDD {selected.edd || '—'} · BG {selected.blood_group || '—'} · HIV{' '}
-                {selected.hiv_status || '—'}
+                {displayHivStatus(selected.hiv_status, {
+                  canAccessHiv: hivOk,
+                  restricted: selected.hiv_restricted,
+                })}
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Input label="BP systolic" value={form.bp_systolic} onChange={(e) => setForm({ ...form, bp_systolic: e.target.value })} />
@@ -363,7 +368,15 @@ export default function AncPortal() {
             <Input label="Gravida" value={reg.gravida} onChange={(e) => setReg({ ...reg, gravida: e.target.value })} />
             <Input label="Para" value={reg.para} onChange={(e) => setReg({ ...reg, para: e.target.value })} />
             <Input label="Blood group" value={reg.blood_group} onChange={(e) => setReg({ ...reg, blood_group: e.target.value })} />
-            <Input label="HIV status" value={reg.hiv_status} onChange={(e) => setReg({ ...reg, hiv_status: e.target.value })} />
+            {hivOk ? (
+              <Input
+                label="HIV status"
+                value={reg.hiv_status}
+                onChange={(e) => setReg({ ...reg, hiv_status: e.target.value })}
+              />
+            ) : (
+              <p className="col-span-2 text-xs text-text-muted">HIV status: Restricted (requires HIV access flag)</p>
+            )}
             <Input label="Hb g/dL" value={reg.hb_g_dl} onChange={(e) => setReg({ ...reg, hb_g_dl: e.target.value })} />
           </div>
           <label className="flex items-center gap-2 text-sm">

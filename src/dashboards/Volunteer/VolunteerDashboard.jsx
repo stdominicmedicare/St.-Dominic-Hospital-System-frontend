@@ -9,6 +9,8 @@ import {
   useVolunteerUpdateAvailability,
   useVolunteerAcceptRequest,
   useVolunteerDonations,
+  useVolunteerFollowupTasks,
+  useVolunteerCompleteFollowup,
 } from '../../hooks/useVolunteerApi';
 import { BLOOD_GROUPS } from '../../utils/constants';
 import { Droplets, Check, Clock, MapPin, AlertCircle } from 'lucide-react';
@@ -29,8 +31,10 @@ export default function VolunteerDashboard() {
   const { data: profile, isLoading: profileLoading } = useVolunteerProfile();
   const { data: requests = [], isLoading: requestsLoading, refetch: refetchRequests } = useVolunteerDonationRequests();
   const { data: donations = [], isLoading: donationsLoading } = useVolunteerDonations();
+  const { data: followups = [], isLoading: followupsLoading } = useVolunteerFollowupTasks();
   const updateAvailability = useVolunteerUpdateAvailability();
   const acceptRequest = useVolunteerAcceptRequest();
+  const completeFollowup = useVolunteerCompleteFollowup();
 
   useEffect(() => {
     if (!toast.show) return;
@@ -149,6 +153,48 @@ export default function VolunteerDashboard() {
                     Accept Request
                   </Button>
                 )}
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* REQ-173: missed-visit follow-ups (minimized fields; no HIV / diagnosis) */}
+      <section>
+        <h2 className="mb-3 text-lg font-semibold text-text-primary">Missed-visit follow-ups</h2>
+        <p className="mb-2 text-sm text-text-secondary">
+          You only see name, phone, landmark and reason. HIV tracing stays with the HIV team.
+        </p>
+        {followupsLoading ? (
+          <Card hover={false}><p className="text-text-muted">Loading…</p></Card>
+        ) : followups.length === 0 ? (
+          <Card hover={false}>
+            <p className="text-text-muted">No open follow-up tasks right now.</p>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {followups.map((t) => (
+              <Card key={t.id} className="space-y-1" hover={false}>
+                <p className="font-medium text-text-primary">{t.patient_name}</p>
+                <p className="text-sm text-text-secondary">Phone: {t.phone || '—'}</p>
+                <p className="flex items-center gap-1.5 text-sm text-text-secondary">
+                  <MapPin className="h-4 w-4 shrink-0" />
+                  {t.landmark || '—'}
+                </p>
+                <p className="text-sm text-text-secondary">Reason: {t.reason || 'missed visit'}</p>
+                <Button
+                  variant="secondary"
+                  className="mt-2"
+                  disabled={completeFollowup.isPending}
+                  onClick={() =>
+                    completeFollowup.mutate(t.id, {
+                      onSuccess: () => showToast('Follow-up marked done'),
+                      onError: (err) => showToast(err?.message || 'Failed', 'error'),
+                    })
+                  }
+                >
+                  Mark done
+                </Button>
               </Card>
             ))}
           </div>

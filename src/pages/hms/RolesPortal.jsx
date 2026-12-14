@@ -31,13 +31,41 @@ const ROLE_OPTIONS = [
   { value: 'Laboratory', label: 'Laboratory' },
   { value: 'Pharmacy', label: 'Pharmacy' },
   { value: 'Accounts', label: 'Accounts' },
+  { value: 'HIVCounsellor', label: 'HIV counsellor' },
+  { value: 'ARTDoctor', label: 'ART doctor' },
+  { value: 'BloodBankStaff', label: 'Blood bank staff' },
+  { value: 'AmbulanceDriver', label: 'Ambulance driver' },
+  { value: 'ICUNurse', label: 'ICU nurse' },
+  { value: 'VolunteerCoordinator', label: 'Volunteer coordinator' },
+  { value: 'Volunteer', label: 'Volunteer' },
 ];
+
+const JOB_TITLE_OPTIONS = [
+  '',
+  'Administrator',
+  'Clerk',
+  'Reception / Records',
+  'Nurse',
+  'ICU nurse',
+  'Doctor',
+  'HIV counsellor',
+  'ART doctor',
+  'Midwife',
+  'Laboratory',
+  'Pharmacy',
+  'Accounts',
+  'Blood bank staff',
+  'Ambulance driver',
+  'Volunteer coordinator',
+  'Volunteer',
+].map((t) => ({ value: t, label: t || 'Job title (aligned to role)…' }));
 
 const EMPTY_FORM = {
   full_name: '',
   email: '',
   phone: '',
   role: 'Midwife',
+  job_title: 'Midwife',
   can_access_hiv: false,
   can_export_reports: true,
   can_verify_lab: false,
@@ -133,6 +161,7 @@ export default function RolesPortal() {
         full_name: editUser.full_name,
         phone: editUser.phone,
         role: editUser.hms_role || editUser.role,
+        job_title: editUser.job_title,
         is_active: editUser.is_active,
         can_access_hiv: editUser.can_access_hiv,
         can_verify_lab: editUser.can_verify_lab,
@@ -173,7 +202,7 @@ export default function RolesPortal() {
     <div className="space-y-6">
       <PageHeader
         title="Users & roles"
-        purpose="Eight roles (Clerk · Nurse · Doctor · Midwife · Laboratory · Pharmacy · Accounts · Administrator) decide portal access. Administrator only."
+        purpose="Operational roles + aligned job titles (REQ-40/94), including HIV counsellor, ART doctor, ICU, ambulance, blood bank, volunteer. Administrator only."
         actions={
           <>
             <Button variant="secondary" onClick={() => exportUsers('xlsx')}>
@@ -288,7 +317,12 @@ export default function RolesPortal() {
                   <TableRow key={u.id}>
                     <Td>{u.full_name}</Td>
                     <Td className="text-sm">{u.email}</Td>
-                    <Td>{u.hms_role || u.role}</Td>
+                    <Td>
+                      <div>{u.job_title || u.hms_role || u.role}</div>
+                      {u.job_title && u.hms_role && u.job_title !== u.hms_role ? (
+                        <div className="text-xs text-text-muted">{u.hms_role || u.role}</div>
+                      ) : null}
+                    </Td>
                     <Td className="text-xs text-text-secondary">
                       {[
                         u.can_access_hiv && 'HIV',
@@ -355,10 +389,22 @@ export default function RolesPortal() {
                 setForm((f) => ({
                   ...f,
                   role: e.target.value,
+                  job_title:
+                    ROLE_OPTIONS.find((r) => r.value === e.target.value)?.label || e.target.value,
                   mfa_required: e.target.value === 'Administrator' ? true : f.mfa_required,
+                  can_access_hiv:
+                    e.target.value === 'HIVCounsellor' || e.target.value === 'ARTDoctor'
+                      ? true
+                      : f.can_access_hiv,
                 }))
               }
               options={ROLE_OPTIONS}
+            />
+            <Select
+              label="Job title (must match role)"
+              value={form.job_title}
+              onChange={(e) => setField('job_title', e.target.value)}
+              options={JOB_TITLE_OPTIONS}
             />
             <fieldset className="rounded-lg border border-[#DCEBE7] p-3">
               <legend className="px-1 text-xs font-semibold text-[#4B5F5C]">Extra permissions</legend>
@@ -431,10 +477,22 @@ export default function RolesPortal() {
                 setEditUser((u) => ({
                   ...u,
                   hms_role: e.target.value,
+                  job_title:
+                    ROLE_OPTIONS.find((r) => r.value === e.target.value)?.label || e.target.value,
                   mfa_required: e.target.value === 'Administrator' ? true : u.mfa_required,
+                  can_access_hiv:
+                    e.target.value === 'HIVCounsellor' || e.target.value === 'ARTDoctor'
+                      ? true
+                      : u.can_access_hiv,
                 }))
               }
               options={ROLE_OPTIONS}
+            />
+            <Select
+              label="Job title (must match role)"
+              value={editUser.job_title || ''}
+              onChange={(e) => setEditUser((u) => ({ ...u, job_title: e.target.value }))}
+              options={JOB_TITLE_OPTIONS}
             />
             <fieldset className="rounded-lg border border-[#DCEBE7] p-3">
               <legend className="px-1 text-xs font-semibold">Flags</legend>

@@ -114,7 +114,7 @@ export default function PharmacyPortal() {
     setBusy(true);
     try {
       const result = await apiPost(`/api/hms/pharmacy/prescriptions/${id}/dispense`, {});
-      notify(`Dispensed (${result.status}) — FEFO batches applied + billed`);
+      notify(`Dispensed (${result.status}) — FEFO batches applied`);
       setSelectedRx(null);
       await load();
     } catch (err) {
@@ -181,7 +181,7 @@ export default function PharmacyPortal() {
       <Toast show={toast.show} message={toast.message} type={toast.type} />
       <PageHeader
         title="Pharmacy & medicine inventory"
-        purpose="Dispense prescriptions and keep every batch, expiry and stock movement accurate. Pharmacy role has full portal rights; payment is collected in Billing (Accounts). Coordinator/staff approval matrix beyond existing patterns is Phase 5."
+        purpose="Dispense prescriptions and keep every batch, expiry and stock movement accurate. OPD cash must be paid in Billing before dispense (pay-before); ANC/emergency/inpatient and insured patients are exceptions."
         actions={
           <>
             <Button type="button" variant="primary" onClick={() => setTab('receive')}>
@@ -289,8 +289,21 @@ export default function PharmacyPortal() {
                     </li>
                   ))}
                 </ul>
+                {selectedRx.payment?.status === 'payment_required' ? (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                    <StatusChip status="urgent" label="Payment required" />
+                    <p className="mt-1">
+                      Collect payment in Billing before dispensing. Admin/Accounts can override with a reason.
+                    </p>
+                  </div>
+                ) : selectedRx.payment?.label ? (
+                  <StatusChip
+                    status={selectedRx.payment.status === 'payment_required' ? 'urgent' : 'done'}
+                    label={selectedRx.payment.label}
+                  />
+                ) : null}
                 <Button type="button" variant="primary" disabled={busy} onClick={() => dispense(selectedRx.id)}>
-                  Dispense (FEFO + charge)
+                  Dispense (FEFO)
                 </Button>
               </>
             )}
