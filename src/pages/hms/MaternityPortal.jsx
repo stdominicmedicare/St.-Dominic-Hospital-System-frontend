@@ -22,14 +22,27 @@ import {
 } from '../../components/common';
 import { apiGet, apiPost } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
-import { getPortalAccess } from '../../permissions/hmsPermissions';
+import { getFlags, getPortalAccess } from '../../permissions/hmsPermissions';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
 
 const STEPS = ['Admitted', 'In labour · partograph', 'Delivered', '→ Postnatal', 'Discharged'];
 
+function formatAncSummary(pregnancy, { canAccessHiv }) {
+  if (!pregnancy) return null;
+  const risk = pregnancy.high_risk ? 'High risk' : 'Normal risk';
+  const bg = pregnancy.blood_group || '—';
+  const hb = pregnancy.hb_g_dl != null ? `${pregnancy.hb_g_dl} g/dL` : '—';
+  const hiv =
+    canAccessHiv && !pregnancy.hiv_restricted
+      ? pregnancy.hiv_status || '—'
+      : 'restricted';
+  return { risk, bg, hb, hiv, highRisk: Boolean(pregnancy.high_risk) };
+}
+
 export default function MaternityPortal() {
-  const { role } = useAuthContext();
+  const { role, profile } = useAuthContext();
   const canEdit = ['edit', 'full'].includes(getPortalAccess(role, 'maternity'));
+  const canAccessHiv = Boolean(getFlags(profile).can_access_hiv) || role === 'Administrator';
 
   const [kpis, setKpis] = useState(null);
   const [board, setBoard] = useState([]);
@@ -239,9 +252,24 @@ export default function MaternityPortal() {
               {b.status !== 'free' ? (
                 <div className="mt-2 text-sm text-text-secondary">
                   <div>{b.patient?.full_name}</div>
+                  <div className="text-xs text-text-muted">
+                    {[b.patient?.mrn, b.pregnancy?.anc_no].filter(Boolean).join(' · ') || '—'}
+                  </div>
                   <div>
                     {b.ga_weeks != null ? `${b.ga_weeks}w` : '—'} · Cervix {b.cervix_cm ?? '—'} cm · FHR {b.fhr ?? '—'}
                   </div>
+                  {(() => {
+                    const anc = formatAncSummary(b.pregnancy, { canAccessHiv });
+                    if (!anc) return null;
+                    return (
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                        <StatusChip status={anc.highRisk ? 'urgent' : 'done'} label={anc.risk} />
+                        <span>BG {anc.bg}</span>
+                        <span>· Hb {anc.hb}</span>
+                        <span>· HIV {anc.hiv}</span>
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : null}
             </button>
@@ -332,14 +360,27 @@ export default function MaternityPortal() {
           <Card title="ANC on file">
             {selected.pregnancy ? (
               <div className="space-y-1 text-sm">
-                <div>ANC {selected.pregnancy.anc_no}</div>
+                <div>
+                  {[selected.patient?.mrn, selected.pregnancy.anc_no].filter(Boolean).join(' · ') ||
+                    `ANC ${selected.pregnancy.anc_no || '—'}`}
+                </div>
                 <div>
                   G{selected.pregnancy.gravida} / P{selected.pregnancy.para} · EDD {selected.pregnancy.edd}
                 </div>
-                <StatusChip
-                  status={selected.pregnancy.high_risk ? 'urgent' : 'done'}
-                  label={selected.pregnancy.high_risk ? 'High risk' : 'Normal risk'}
-                />
+                {(() => {
+                  const anc = formatAncSummary(selected.pregnancy, { canAccessHiv });
+                  return (
+                    <>
+                      <StatusChip
+                        status={anc.highRisk ? 'urgent' : 'done'}
+                        label={anc.risk}
+                      />
+                      <div className="text-text-secondary">
+                        BG {anc.bg} · Hb {anc.hb} · HIV {anc.hiv}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             ) : (
               <p className="text-sm text-text-secondary">No linked ANC — admit still works.</p>

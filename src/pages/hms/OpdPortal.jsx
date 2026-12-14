@@ -97,7 +97,11 @@ export default function OpdPortal() {
     doctor_id: '',
     appointment_id: '',
   });
+  const [patientSearch, setPatientSearch] = useState('');
+  const [patientHits, setPatientHits] = useState([]);
+  const [searchDone, setSearchDone] = useState(false);
   const [todayAppts, setTodayAppts] = useState([]);
+  const [linkedPregnancy, setLinkedPregnancy] = useState(null);
   const [form, setForm] = useState({
     bp: '',
     temp: '',
@@ -167,8 +171,9 @@ export default function OpdPortal() {
     return queue.filter((r) => r.status === filter || r.stage === filter);
   }, [queue, filter]);
 
-  const openVisit = (row) => {
+  const openVisit = async (row) => {
     setSelected(row);
+    setLinkedPregnancy(null);
     const v = row.vitals || {};
     setForm({
       bp: v.bp || '',
@@ -188,6 +193,32 @@ export default function OpdPortal() {
     setLabIds([]);
     setRxText('');
     setFollowUpAt('');
+    // REQ-19: if ANC pregnancy exists for this patient, surface a direct open link
+    const pid = row.patient_id || row.patient?.id;
+    if (!pid) return;
+    try {
+      const list = await apiGet(`/api/hms/anc/pregnancies?status=active&patient_id=${encodeURIComponent(pid)}`);
+      const rows = Array.isArray(list) ? list : [];
+      setLinkedPregnancy(rows[0] || null);
+    } catch {
+      setLinkedPregnancy(null);
+    }
+  };
+
+  const runPatientSearch = async () => {
+    const q = patientSearch.trim();
+    if (q.length < 2) {
+      notify('Search by name, MRN or phone (min 2 characters)', 'error');
+      return;
+    }
+    try {
+      const list = await apiGet(`/api/hms/patients?q=${encodeURIComponent(q)}&limit=25`);
+      setPatientHits(Array.isArray(list) ? list : []);
+      setSearchDone(true);
+      if (!(list || []).length) notify('No patients found — register first if needed', 'error');
+    } catch (err) {
+      notify(err.message, 'error');
+    }
   };
 
   const loadTodayAppts = async (patientId) => {
@@ -439,7 +470,11 @@ export default function OpdPortal() {
                   <Td className="font-mono">{String(row.token_no || 0).padStart(3, '0')}</Td>
                   <Td>
                     <div>{row.patient?.full_name || '—'}</div>
-                    <div className="text-xs text-text-muted">{row.patient?.mrn}</div>
+                    <div className="text-xs text-text-muted">
+                      {[row.patient?.mrn, row.patient?.anc_no || row.anc_no, row.patient?.art_no || row.art_no]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </div>
                   </Td>
                   <Td>{row.chief_complaint || '—'}</Td>
                   <Td>
@@ -466,11 +501,29 @@ export default function OpdPortal() {
                 Consultation · {selected.patient?.full_name || 'Patient'} · Token{' '}
                 {String(selected.token_no || 0).padStart(3, '0')}
               </h2>
+              <p className="text-xs text-text-muted">
+                {[selected.patient?.mrn, linkedPregnancy?.anc_no].filter(Boolean).join(' · ') ||
+                  selected.patient?.mrn ||
+                  '—'}
+              </p>
+              {linkedPregnancy ? (
+                <p className="text-sm">
+                  Active ANC on file ({linkedPregnancy.anc_no || 'pregnancy'}).{' '}
+                  <Link
+                    className="text-primary underline"
+                    to={`/hms/anc?patient=${encodeURIComponent(selected.patient_id || selected.patient?.id || '')}&pregnancy=${encodeURIComponent(linkedPregnancy.id)}`}
+                  >
+                    Open ANC record
+                  </Link>
+                </p>
+              ) : null}
               <PatientSafetyBanner
                 allergies={selected.patient?.allergies}
                 weightKg={form.weight || selected.patient?.weight_kg}
                 pregnancyStatus={
-                  selected.patient?.pregnancy_status || selected.patient?.pregnancy
+                  linkedPregnancy
+                    ? 'pregnant'
+                    : selected.patient?.pregnancy_status || selected.patient?.pregnancy
                 }
                 keyLabs={selected.patient?.key_labs}
               />
@@ -648,26 +701,71 @@ export default function OpdPortal() {
         </Card>
       </div>
 
-      <Modal open={checkInOpen} onClose={() => setCheckInOpen(false)} title="Check in patient">
+      <Modal
+        open={checkInOpen}
+        onClose={() => {
+          setCheckInOpen(false);
+          setPatientSearch('');
+          setPatientHits([]);
+          setSearchDone(false);
+        }}
+        title="Check in patient"
+      >
         <div className="space-y-3">
+          <p className="text-xs text-text-secondary">
+            Search and select a registered patient before charting — no anonymous check-in.
+          </p>
           <label className="block text-sm">
-            <span className="mb-1 block">Patient</span>
-            <Select
-              value={checkIn.patient_id}
-              onChange={(e) => {
-                const patient_id = e.target.value;
-                setCheckIn((c) => ({ ...c, patient_id, appointment_id: '' }));
-                loadTodayAppts(patient_id);
-              }}
-            >
-              <option value="">Select…</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.mrn} — {p.full_name}
-                </option>
-              ))}
-            </Select>
+            <span className="mb-1 block">Search patient (name / MRN / phone)</span>
+            <div className="flex gap-2">
+              <Input
+                value={patientSearch}
+                onChange={(e) => {
+                  setPatientSearch(e.target.value);
+                  setSearchDone(false);
+                }}
+                placeholder="Type at least 2 characters"
+              />
+              <Button type="button" variant="secondary" onClick={runPatientSearch}>
+                Search
+              </Button>
+            </div>
           </label>
+          <Select
+            label={
+              searchDone
+                ? `Patient (${patientHits.length} result${patientHits.length === 1 ? '' : 's'})`
+                : 'Patient'
+            }
+            value={checkIn.patient_id}
+            onChange={(e) => {
+              const patient_id = e.target.value;
+              setCheckIn((c) => ({ ...c, patient_id, appointment_id: '' }));
+              loadTodayAppts(patient_id);
+            }}
+            disabled={!searchDone}
+            options={[
+              {
+                value: '',
+                label: searchDone
+                  ? patientHits.length
+                    ? 'Select from results…'
+                    : 'No matches — register first'
+                  : 'Search first…',
+              },
+              ...patientHits.map((p) => ({
+                value: p.id,
+                label: `${p.mrn || '—'} — ${p.full_name || ''}`,
+              })),
+            ]}
+          />
+          <p className="text-xs text-text-muted">
+            New patient?{' '}
+            <Link className="text-primary underline" to="/hms/patients">
+              Register in Patients
+            </Link>{' '}
+            first.
+          </p>
           {todayAppts.length ? (
             <label className="block text-sm">
               <span className="mb-1 block">Linked appointment (optional)</span>

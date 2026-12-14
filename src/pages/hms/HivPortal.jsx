@@ -234,7 +234,12 @@ export default function HivPortal() {
     { value: '', label: 'Select ART client…' },
     ...clients.map((c) => ({
       value: c.id,
-      label: showNames && c.patient?.full_name ? `${c.art_no} · ${c.patient.full_name}` : c.art_no || c.display_id,
+      label:
+        showNames && c.patient?.full_name
+          ? `${[c.patient?.mrn, c.art_no].filter(Boolean).join(' · ')} · ${c.patient.full_name}`
+          : [c.patient?.mrn, c.art_no || c.display_id].filter(Boolean).join(' · ') ||
+            c.art_no ||
+            c.display_id,
     })),
   ];
 
@@ -347,6 +352,9 @@ export default function HivPortal() {
                     <Td>
                       <div className="font-medium">{c.art_no || c.display_id}</div>
                       <div className="text-xs text-text-muted">
+                        {[c.patient?.mrn, c.art_no || c.display_id].filter(Boolean).join(' · ')}
+                      </div>
+                      <div className="text-xs text-text-muted">
                         {c.patient_name_masked
                           ? 'Name hidden'
                           : c.patient?.full_name || '—'}
@@ -443,7 +451,10 @@ export default function HivPortal() {
             <TableBody>
               {vlRows.map((c) => (
                 <TableRow key={c.id}>
-                  <Td className="font-medium">{c.art_no || c.display_id}</Td>
+                  <Td className="font-medium">
+                    <div>{c.art_no || c.display_id}</div>
+                    <div className="text-xs font-normal text-text-muted">{c.patient?.mrn || ''}</div>
+                  </Td>
                   <Td>
                     {c.last_viral_load != null ? c.last_viral_load : '—'}
                     {c.last_vl_date ? (
@@ -482,7 +493,10 @@ export default function HivPortal() {
             <TableBody>
               {refills.map((c) => (
                 <TableRow key={c.id}>
-                  <Td className="font-medium">{c.art_no || c.display_id}</Td>
+                  <Td className="font-medium">
+                    <div>{c.art_no || c.display_id}</div>
+                    <div className="text-xs font-normal text-text-muted">{c.patient?.mrn || ''}</div>
+                  </Td>
                   <Td>{c.regimen || '—'}</Td>
                   <Td>{c.next_refill_date || '—'}</Td>
                   <Td>

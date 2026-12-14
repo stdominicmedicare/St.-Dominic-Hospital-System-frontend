@@ -2,6 +2,7 @@
  * Screen 05 — Antenatal care (ANC) Phase 3.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import KpiTile from '../../components/common/KpiTile';
 import StatusChip from '../../components/common/StatusChip';
@@ -26,9 +27,20 @@ import { getPortalAccess } from '../../permissions/hmsPermissions';
 
 const STEPS = ['REG', 'ANC 1', 'ANC 2–5', 'ANC 6–8', '→ Maternity'];
 
+const CALL_OUTCOMES = [
+  { value: '', label: 'Call outcome…' },
+  { value: 'reached', label: 'Reached' },
+  { value: 'no_answer', label: 'No answer' },
+  { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'rescheduled', label: 'Rescheduled' },
+  { value: 'refused', label: 'Refused' },
+  { value: 'other', label: 'Other' },
+];
+
 export default function AncPortal() {
   const { role } = useAuthContext();
   const canEdit = ['edit', 'full'].includes(getPortalAccess(role, 'anc'));
+  const [searchParams] = useSearchParams();
 
   const [kpis, setKpis] = useState(null);
   const [rows, setRows] = useState([]);
@@ -38,6 +50,7 @@ export default function AncPortal() {
   const [showReg, setShowReg] = useState(false);
   const [showDefaulters, setShowDefaulters] = useState(false);
   const [defaulters, setDefaulters] = useState([]);
+  const [callDraft, setCallDraft] = useState({});
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
   const [reg, setReg] = useState({
@@ -94,7 +107,7 @@ export default function AncPortal() {
     return () => clearTimeout(t);
   }, [toast.show]);
 
-  const open = async (row) => {
+  const open = useCallback(async (row) => {
     setSelected(row);
     try {
       const v = await apiGet(`/api/hms/anc/pregnancies/${row.id}/visits`);
@@ -102,7 +115,23 @@ export default function AncPortal() {
     } catch {
       setVisits([]);
     }
-  };
+  }, []);
+
+  // REQ-19: deep-link from OPD (and similar) via ?patient=&pregnancy=
+  useEffect(() => {
+    const pregnancyId = searchParams.get('pregnancy');
+    const patientId = searchParams.get('patient');
+    if (!rows.length) return;
+    if (pregnancyId) {
+      const hit = rows.find((r) => r.id === pregnancyId);
+      if (hit) open(hit);
+      return;
+    }
+    if (patientId) {
+      const hit = rows.find((r) => r.patient_id === patientId || r.patient?.id === patientId);
+      if (hit) open(hit);
+    }
+  }, [searchParams, rows, open]);
 
   const register = async () => {
     setBusy(true);
@@ -166,10 +195,28 @@ export default function AncPortal() {
 
   const loadDefaulters = async () => {
     setShowDefaulters(true);
+    setCallDraft({});
     try {
       setDefaulters(await apiGet('/api/hms/anc/defaulters'));
     } catch (err) {
       notify(err.message, 'error');
+    }
+  };
+
+  const saveDefaulterCall = async (pregnancyId) => {
+    const outcome = callDraft[pregnancyId];
+    if (!outcome) return notify('Select a call outcome', 'error');
+    setBusy(true);
+    try {
+      await apiPost(`/api/hms/anc/pregnancies/${pregnancyId}/defaulter-call`, {
+        call_outcome: outcome,
+      });
+      notify('Call outcome saved');
+      setDefaulters(await apiGet('/api/hms/anc/defaulters'));
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -220,7 +267,9 @@ export default function AncPortal() {
                 <TableRow key={r.id} className="cursor-pointer" onClick={() => open(r)}>
                   <Td>
                     <div className="font-medium">{r.patient?.full_name || '—'}</div>
-                    <div className="text-xs text-text-muted">{r.anc_no}</div>
+                    <div className="text-xs text-text-muted">
+                      {[r.patient?.mrn, r.anc_no].filter(Boolean).join(' · ') || r.anc_no || '—'}
+                    </div>
                   </Td>
                   <Td>
                     G{r.gravida ?? '—'} / P{r.para ?? '—'}
@@ -331,28 +380,56 @@ export default function AncPortal() {
         </div>
       </Modal>
 
-      <Modal open={showDefaulters} onClose={() => setShowDefaulters(false)} title="ANC defaulters">
+      <Modal open={showDefaulters} onClose={() => setShowDefaulters(false)} title="Missed / defaulters (ANC next visit)">
+        <p className="mb-2 text-xs text-text-secondary">
+          Definition: active ANC clients (not in maternity) whose next visit date is before today. Call
+          outcomes are recorded here.
+        </p>
         <Table>
           <TableHead>
             <TableRow>
               <Th>Mother</Th>
               <Th>Missed</Th>
               <Th>Days late</Th>
+              <Th>Call outcome</Th>
             </TableRow>
           </TableHead>
           <TableBody>
             {defaulters.map((d) => (
               <TableRow key={d.id}>
-                <Td>{d.patient?.full_name}</Td>
+                <Td>
+                  <div>{d.patient?.full_name}</div>
+                  <div className="text-xs text-text-muted">
+                    {[d.patient?.mrn, d.anc_no].filter(Boolean).join(' · ')}
+                  </div>
+                </Td>
                 <Td>{d.missed_date}</Td>
                 <Td>
                   <StatusChip status="urgent" label={`${d.days_late} days`} />
+                </Td>
+                <Td>
+                  {d.defaulter_call_outcome ? (
+                    <span className="text-xs">{d.defaulter_call_outcome}</span>
+                  ) : canEdit ? (
+                    <div className="flex gap-1">
+                      <Select
+                        value={callDraft[d.id] || ''}
+                        onChange={(e) => setCallDraft((c) => ({ ...c, [d.id]: e.target.value }))}
+                        options={CALL_OUTCOMES}
+                      />
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => saveDefaulterCall(d.id)}>
+                        Save
+                      </Button>
+                    </div>
+                  ) : (
+                    '—'
+                  )}
                 </Td>
               </TableRow>
             ))}
             {!defaulters.length ? (
               <TableRow>
-                <Td colSpan={3}>No defaulters</Td>
+                <Td colSpan={4}>No defaulters</Td>
               </TableRow>
             ) : null}
           </TableBody>

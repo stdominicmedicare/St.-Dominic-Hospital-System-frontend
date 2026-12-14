@@ -40,6 +40,7 @@ export default function ImmunizationPortal() {
 
   const [kpis, setKpis] = useState(null);
   const [overdue, setOverdue] = useState([]);
+  const [newborns, setNewborns] = useState([]);
   const [schedule, setSchedule] = useState([]);
   const [patients, setPatients] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState('');
@@ -47,6 +48,7 @@ export default function ImmunizationPortal() {
   const [selectedDose, setSelectedDose] = useState(null);
   const [showReg, setShowReg] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
+  const [listTab, setListTab] = useState('overdue'); // overdue | newborn
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
   const [reg, setReg] = useState({
@@ -69,14 +71,16 @@ export default function ImmunizationPortal() {
 
   const load = useCallback(async () => {
     try {
-      const [k, o, s, pts] = await Promise.all([
+      const [k, o, nb, s, pts] = await Promise.all([
         apiGet('/api/hms/immunization/kpis'),
         apiGet('/api/hms/immunization/cards?overdue=1'),
+        apiGet('/api/hms/immunization/cards?newborn=1'),
         apiGet('/api/hms/immunization/schedule'),
         apiGet('/api/hms/patients?limit=100').catch(() => []),
       ]);
       setKpis(k);
       setOverdue(o || []);
+      setNewborns(nb || []);
       setSchedule(s || []);
       setPatients(pts || []);
     } catch (err) {
@@ -190,8 +194,25 @@ export default function ImmunizationPortal() {
                 + Register child
               </Button>
             ) : null}
-            <Button type="button" variant="secondary" onClick={() => openCard(overdue[0]?.patient_id)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setListTab('overdue');
+                openCard(overdue[0]?.patient_id);
+              }}
+            >
               Overdue list ({kpis?.overdue ?? overdue.length})
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setListTab('newborn');
+                openCard(newborns[0]?.patient_id);
+              }}
+            >
+              Newborn / BCG-OPV0 ({newborns.length})
             </Button>
             {canAdminSchedule ? (
               <Button type="button" variant="secondary" onClick={() => setShowSchedule(true)}>
@@ -210,20 +231,37 @@ export default function ImmunizationPortal() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <Card title="Overdue call list">
+        <Card title={listTab === 'newborn' ? 'Newborn / BCG-OPV0 due' : 'Overdue call list'}>
+          <div className="mb-3 flex gap-1">
+            <Button type="button" variant={listTab === 'overdue' ? 'primary' : 'secondary'} onClick={() => setListTab('overdue')}>
+              Overdue
+            </Button>
+            <Button type="button" variant={listTab === 'newborn' ? 'primary' : 'secondary'} onClick={() => setListTab('newborn')}>
+              Newborn
+            </Button>
+          </div>
           <ul className="space-y-2 text-sm">
-            {overdue.slice(0, 12).map((d) => (
+            {(listTab === 'newborn' ? newborns : overdue).slice(0, 12).map((d) => (
               <li key={d.id}>
                 <button type="button" className="w-full text-left hover:underline" onClick={() => openCard(d.patient_id)}>
                   <div className="font-medium">{d.patient?.full_name || d.patient_id}</div>
+                  <div className="text-xs text-text-muted">{d.patient?.mrn || '—'}</div>
                   <div className="flex items-center gap-2 text-text-secondary">
                     {d.vaccine_code} · {d.due_date}
-                    <StatusChip status="urgent" label={`${d.days_late} days late`} />
+                    {listTab === 'overdue' ? (
+                      <StatusChip status="urgent" label={`${d.days_late} days late`} />
+                    ) : (
+                      <StatusChip status={chipFor(d.status)} label={d.status || 'due'} />
+                    )}
                   </div>
                 </button>
               </li>
             ))}
-            {!overdue.length ? <li className="text-text-secondary">No overdue doses</li> : null}
+            {!(listTab === 'newborn' ? newborns : overdue).length ? (
+              <li className="text-text-secondary">
+                {listTab === 'newborn' ? 'No newborn BCG/OPV0 doses pending' : 'No overdue doses'}
+              </li>
+            ) : null}
           </ul>
         </Card>
 

@@ -37,6 +37,16 @@ const CLINICS = [
   { value: 'hiv', label: 'HIV' },
 ];
 
+const CALL_OUTCOMES = [
+  { value: '', label: 'Call outcome…' },
+  { value: 'reached', label: 'Reached' },
+  { value: 'no_answer', label: 'No answer' },
+  { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'rescheduled', label: 'Rescheduled' },
+  { value: 'refused', label: 'Refused' },
+  { value: 'other', label: 'Other' },
+];
+
 function chipFor(status) {
   if (status === 'seen') return 'done';
   if (status === 'missed') return 'urgent';
@@ -76,6 +86,8 @@ export default function AppointmentsPortal() {
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
   const [immEarlyError, setImmEarlyError] = useState(null);
+  const [callOutcome, setCallOutcome] = useState('');
+  const [callNotes, setCallNotes] = useState('');
 
   const notify = (message, type = 'success') => setToast({ visible: true, message, type });
 
@@ -169,6 +181,31 @@ export default function AppointmentsPortal() {
     try {
       await apiPatch(`/api/hms/appointments/${id}`, { hms_status });
       notify(`Marked ${hms_status}`);
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectRow = (row) => {
+    setSelected(row);
+    setCallOutcome(row?.call_outcome || '');
+    setCallNotes(row?.call_outcome_notes || '');
+  };
+
+  const saveCallOutcome = async () => {
+    if (!selected || !canEdit) return;
+    if (!callOutcome) return notify('Select a call outcome', 'error');
+    setBusy(true);
+    try {
+      const updated = await apiPatch(`/api/hms/appointments/${selected.id}`, {
+        call_outcome: callOutcome,
+        call_outcome_notes: callNotes || undefined,
+      });
+      notify('Call outcome saved');
+      setSelected(updated);
       await load();
     } catch (err) {
       notify(err.message, 'error');
@@ -292,7 +329,7 @@ export default function AppointmentsPortal() {
         {[
           ['day', 'Day list'],
           ['week', 'Week calendar'],
-          ['defaulters', 'Missed / defaulters'],
+          ['defaulters', 'Missed / defaulters'], // REQ-21 shared label (missed appointments)
         ].map(([id, label]) => (
           <Button
             key={id}
@@ -324,7 +361,7 @@ export default function AppointmentsPortal() {
                   <AppointmentTable
                     rows={groupedWeek[d]}
                     selected={selected}
-                    onSelect={setSelected}
+                    onSelect={selectRow}
                     canEdit={canEdit}
                     busy={busy}
                     onStatus={setStatus}
@@ -335,7 +372,7 @@ export default function AppointmentsPortal() {
             <AppointmentTable
               rows={rows}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={selectRow}
               canEdit={canEdit}
               busy={busy}
               onStatus={setStatus}
@@ -344,7 +381,8 @@ export default function AppointmentsPortal() {
           <p className="text-xs text-text-muted">
             End-of-day: use <strong>Run EOD · mark missed</strong> (or host cron{' '}
             <code>node scripts/eod-mark-missed.js</code>). OPD check-in auto-sets matching
-            appointments to <strong>Arrived</strong>.
+            appointments to <strong>Arrived</strong>. Missed / defaulters ={' '}
+            <code>hms_status=missed</code> (distinct from ANC next-visit defaulters).
           </p>
         </Card>
 
@@ -354,6 +392,7 @@ export default function AppointmentsPortal() {
               <h2 className="text-lg font-semibold">
                 {selected.patient?.full_name || 'Patient'} · {(selected.clinic || '').toUpperCase()}
               </h2>
+              <p className="text-xs text-text-muted">{selected.patient?.mrn || '—'}</p>
               <StatusChip status={chipFor(selected.hms_status)} label={selected.hms_status} />
               <p className="text-sm text-text-secondary">
                 {selected.slot_start || selected.scheduled_at
@@ -364,6 +403,34 @@ export default function AppointmentsPortal() {
                 <br />
                 Reason: {selected.reason || '—'}
               </p>
+              {selected.hms_status === 'missed' && canEdit ? (
+                <div className="space-y-2 rounded border border-border p-2">
+                  <p className="text-xs font-medium text-text-secondary">Tracing call outcome</p>
+                  <Select value={callOutcome} onChange={(e) => setCallOutcome(e.target.value)}>
+                    {CALL_OUTCOMES.map((o) => (
+                      <option key={o.value || 'blank'} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    placeholder="Notes (optional)"
+                    value={callNotes}
+                    onChange={(e) => setCallNotes(e.target.value)}
+                  />
+                  <Button type="button" disabled={busy} onClick={saveCallOutcome}>
+                    Save call outcome
+                  </Button>
+                  {selected.call_outcome ? (
+                    <p className="text-xs text-text-muted">
+                      Last: {selected.call_outcome}
+                      {selected.call_outcome_at
+                        ? ` · ${new Date(selected.call_outcome_at).toLocaleString()}`
+                        : ''}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               {canEdit ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
@@ -532,7 +599,12 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus })
             </Td>
             <Td>
               <div>{r.patient?.full_name || '—'}</div>
-              <div className="text-xs text-text-muted">{r.patient?.phone || r.reminder_phone || ''}</div>
+              <div className="text-xs text-text-muted">
+                {[r.patient?.mrn, r.patient?.phone || r.reminder_phone].filter(Boolean).join(' · ')}
+              </div>
+              {r.call_outcome ? (
+                <div className="text-xs text-text-secondary">Call: {r.call_outcome}</div>
+              ) : null}
             </Td>
             <Td className="uppercase">{r.clinic || 'opd'}</Td>
             <Td>{r.provider?.full_name || '—'}</Td>
