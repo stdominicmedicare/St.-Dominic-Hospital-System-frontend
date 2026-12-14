@@ -22,6 +22,8 @@ import {
 } from '../../components/common';
 import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
+import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
+import SentReceivedPanel from '../../components/hms/SentReceivedPanel';
 
 const STEPS = [
   'Requested',
@@ -81,6 +83,8 @@ export default function LabPortal() {
     notes: '',
   });
   const [criticalComms, setCriticalComms] = useState([]);
+  const [dualIdOpen, setDualIdOpen] = useState(false);
+  const [dualIdAction, setDualIdAction] = useState(null); // 'sample_collected' | 'sent'
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -153,11 +157,21 @@ export default function LabPortal() {
     loadCriticalComms(row.id);
   };
 
-  const advance = async (status) => {
+  const advance = async (status, dualId = null) => {
     if (!selected) return;
+    if (['sample_collected', 'sent'].includes(status) && !dualId) {
+      setDualIdAction(status);
+      setDualIdOpen(true);
+      return;
+    }
     setBusy(true);
     try {
-      await apiPatch(`/api/hms/lab/orders/${selected.id}`, { status });
+      await apiPatch(`/api/hms/lab/orders/${selected.id}`, {
+        status,
+        dual_id: dualId || undefined,
+      });
+      setDualIdOpen(false);
+      setDualIdAction(null);
       notify(`Moved to ${status}`);
       await load();
     } catch (err) {
@@ -195,11 +209,18 @@ export default function LabPortal() {
     }
   };
 
-  const sendOrder = async () => {
+  const sendOrder = async (dualId = null) => {
     if (!selected) return;
+    if (!dualId) {
+      setDualIdAction('sent');
+      setDualIdOpen(true);
+      return;
+    }
     setBusy(true);
     try {
-      await apiPost(`/api/hms/lab/orders/${selected.id}/send`, {});
+      await apiPost(`/api/hms/lab/orders/${selected.id}/send`, { dual_id: dualId });
+      setDualIdOpen(false);
+      setDualIdAction(null);
       notify('Sent to requester (in-app notified)');
       await load();
     } catch (err) {
@@ -207,6 +228,11 @@ export default function LabPortal() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const onDualIdConfirm = (dualId) => {
+    if (dualIdAction === 'sent') return sendOrder(dualId);
+    return advance(dualIdAction || 'sample_collected', dualId);
   };
 
   const activeItem = (selected?.items || []).find((i) => i.id === activeItemId);
@@ -295,6 +321,17 @@ export default function LabPortal() {
 
   return (
     <div className="space-y-6">
+      <DualIdConfirmModal
+        open={dualIdOpen}
+        onClose={() => {
+          setDualIdOpen(false);
+          setDualIdAction(null);
+        }}
+        onConfirm={onDualIdConfirm}
+        patient={selected?.patient}
+        actionLabel={dualIdAction === 'sent' ? 'Confirm & send' : 'Confirm & collect'}
+        busy={busy}
+      />
       <Toast show={toast.show} message={toast.message} type={toast.type} />
       <PageHeader
         title="Laboratory"
@@ -601,6 +638,7 @@ export default function LabPortal() {
           )}
         </Card>
       </div>
+      <SentReceivedPanel portalKey="lab" canEdit />
     </div>
   );
 }

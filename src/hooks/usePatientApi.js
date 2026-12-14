@@ -59,6 +59,27 @@ export function useBookAppointment() {
   });
 }
 
+export function useBookAppointmentWithPay() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => apiPost('/api/patient/appointments/book-pay', body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.appointments });
+      queryClient.invalidateQueries({ queryKey: keys.stats });
+    },
+  });
+}
+
+export function usePatientAppointmentAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }) => apiPatch(`/api/patient/appointments/${id}/action`, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.appointments });
+    },
+  });
+}
+
 export function usePatientAmbulanceRequests() {
   return useQuery({
     queryKey: keys.ambulanceRequests,

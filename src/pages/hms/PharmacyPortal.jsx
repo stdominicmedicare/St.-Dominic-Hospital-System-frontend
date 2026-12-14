@@ -22,6 +22,7 @@ import {
 } from '../../components/common';
 import { apiGet, apiPost } from '../../services/api';
 import PatientSafetyBanner from '../../components/hms/PatientSafetyBanner';
+import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
 
 const TABS = [
   { id: 'dispense', label: 'To dispense' },
@@ -44,6 +45,7 @@ export default function PharmacyPortal() {
   const [stock, setStock] = useState([]);
   const [expiring, setExpiring] = useState([]);
   const [selectedRx, setSelectedRx] = useState(null);
+  const [dualIdOpen, setDualIdOpen] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
 
@@ -66,22 +68,39 @@ export default function PharmacyPortal() {
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
   const load = useCallback(async () => {
-    try {
-      const [q, s, e] = await Promise.all([
-        apiGet('/api/hms/pharmacy/to-dispense'),
-        apiGet('/api/hms/pharmacy/stock'),
-        apiGet('/api/hms/pharmacy/expiring'),
-      ]);
-      setQueue(q || []);
-      setStock(s || []);
-      setExpiring(e || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
+    const [q, s, e] = await Promise.all([
+      apiGet('/api/hms/pharmacy/to-dispense').catch((err) => {
+        notify(err.message, 'error');
+        return [];
+      }),
+      apiGet('/api/hms/pharmacy/stock').catch(() => []),
+      apiGet('/api/hms/pharmacy/expiring').catch(() => []),
+    ]);
+    setQueue(Array.isArray(q) ? q : q?.data || []);
+    setStock(Array.isArray(s) ? s : s?.data || []);
+    setExpiring(Array.isArray(e) ? e : e?.data || []);
   }, []);
 
   useEffect(() => {
-    load();
+    let cancelled = false;
+    const run = async () => {
+      // Session can lag one tick after portal navigation; retry once if queue stays empty.
+      await load();
+      if (cancelled) return;
+      await new Promise((r) => setTimeout(r, 700));
+      if (cancelled) return;
+      setQueue((current) => {
+        if (!current?.length) {
+          // fire-and-forget reload when first attempt raced auth
+          load();
+        }
+        return current;
+      });
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -110,10 +129,19 @@ export default function PharmacyPortal() {
     }));
   }, [stock, adj.medicine_id]);
 
-  const dispense = async (id) => {
+  const dispense = () => {
+    if (!selectedRx) return;
+    setDualIdOpen(true);
+  };
+
+  const dispenseAfterDualId = async (dualId) => {
+    if (!selectedRx) return;
     setBusy(true);
     try {
-      const result = await apiPost(`/api/hms/pharmacy/prescriptions/${id}/dispense`, {});
+      const result = await apiPost(`/api/hms/pharmacy/prescriptions/${selectedRx.id}/dispense`, {
+        dual_id: dualId,
+      });
+      setDualIdOpen(false);
       notify(`Dispensed (${result.status}) — FEFO batches applied`);
       setSelectedRx(null);
       await load();
@@ -178,6 +206,14 @@ export default function PharmacyPortal() {
 
   return (
     <div className="space-y-6">
+      <DualIdConfirmModal
+        open={dualIdOpen}
+        onClose={() => setDualIdOpen(false)}
+        onConfirm={dispenseAfterDualId}
+        patient={selectedRx?.patient}
+        actionLabel="Confirm & dispense"
+        busy={busy}
+      />
       <Toast show={toast.show} message={toast.message} type={toast.type} />
       <PageHeader
         title="Pharmacy & medicine inventory"
@@ -302,7 +338,7 @@ export default function PharmacyPortal() {
                     label={selectedRx.payment.label}
                   />
                 ) : null}
-                <Button type="button" variant="primary" disabled={busy} onClick={() => dispense(selectedRx.id)}>
+                <Button type="button" variant="primary" disabled={busy} onClick={dispense}>
                   Dispense (FEFO)
                 </Button>
               </>

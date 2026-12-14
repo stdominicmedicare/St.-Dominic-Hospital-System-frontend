@@ -5,8 +5,7 @@ import { test, expect } from '@playwright/test';
 import {
   seedAcceptanceStaffAndStock,
   registerPatient,
-  RUN_STAMP,
-} from '../helpers/seed.js';
+  RUN_STAMP,, dualIdFor} from '../helpers/seed.js';
 import { apiJson, API_URL } from '../helpers/auth.js';
 
 test.describe.configure({ mode: 'serial' });

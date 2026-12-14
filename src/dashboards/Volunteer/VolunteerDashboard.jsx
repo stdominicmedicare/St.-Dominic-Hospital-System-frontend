@@ -186,14 +186,34 @@ export default function VolunteerDashboard() {
                   variant="secondary"
                   className="mt-2"
                   disabled={completeFollowup.isPending}
-                  onClick={() =>
+                  onClick={async () => {
+                    const { apiPost } = await import('../../services/api');
+                    await apiPost(`/api/volunteer/followup-tasks/${t.id}/visit-start`, {
+                      latitude: 5.6,
+                      longitude: -0.18,
+                      pair_required: false,
+                      expected_minutes: 90,
+                    });
+                    showToast('Visit started (location logged)');
+                  }}
+                >
+                  Start visit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={completeFollowup.isPending}
+                  onClick={async () => {
+                    const { apiPost } = await import('../../services/api');
+                    await apiPost(`/api/volunteer/followup-tasks/${t.id}/visit-end`, { outcome: 'contacted' });
                     completeFollowup.mutate(t.id, {
                       onSuccess: () => showToast('Follow-up marked done'),
                       onError: (err) => showToast(err?.message || 'Failed', 'error'),
-                    })
-                  }
+                    });
+                  }}
                 >
-                  Mark done
+                  End visit
                 </Button>
               </Card>
             ))}

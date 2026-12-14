@@ -33,6 +33,7 @@ const TABS = [
   { id: 'vl', label: 'Viral load' },
   { id: 'hei', label: 'HEI infants' },
   { id: 'refills', label: 'Refills' },
+  { id: 'linkage', label: 'Linkage queue' },
 ];
 
 function chipFor(row) {
@@ -68,6 +69,7 @@ export default function HivPortal() {
   const [vlRows, setVlRows] = useState([]);
   const [refills, setRefills] = useState([]);
   const [heiRows, setHeiRows] = useState([]);
+  const [linkageQueue, setLinkageQueue] = useState([]);
   const [heiSelected, setHeiSelected] = useState(null);
   const [patients, setPatients] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -104,13 +106,14 @@ export default function HivPortal() {
 
   const load = useCallback(async () => {
     try {
-      const [k, h, a, v, r, hei, pts] = await Promise.all([
+      const [k, h, a, v, r, hei, link, pts] = await Promise.all([
         apiGet('/api/hms/hiv/kpis'),
         apiGet('/api/hms/hiv/hts'),
         apiGet('/api/hms/hiv/art?status=active'),
         apiGet('/api/hms/hiv/viral-load'),
         apiGet('/api/hms/hiv/refills'),
         apiGet('/api/hms/hiv/hei').catch(() => []),
+        apiGet('/api/hms/hiv/linkage-queue').catch(() => []),
         apiGet('/api/hms/patients?limit=100').catch(() => []),
       ]);
       setKpis(k);
@@ -119,6 +122,7 @@ export default function HivPortal() {
       setVlRows(v || []);
       setRefills(r || []);
       setHeiRows(Array.isArray(hei) ? hei : []);
+      setLinkageQueue(Array.isArray(link) ? link : []);
       setPatients(pts || []);
     } catch (err) {
       notify(err.message, 'error');
@@ -626,6 +630,57 @@ export default function HivPortal() {
             )}
           </Card>
         </div>
+      ) : null}
+
+      {tab === 'linkage' ? (
+        <Card title="Linkage-to-care queue">
+          <p className="mb-2 text-sm text-text-secondary">
+            Positive clients from HTS/ANC/Lab held here until ART enrolment.
+          </p>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <Th>Patient</Th>
+                <Th>Source</Th>
+                <Th>Opened</Th>
+                <Th>Status</Th>
+                {canEdit ? <Th /> : null}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {linkageQueue.map((row) => (
+                <TableRow key={row.id}>
+                  <Td>{row.patient_id}</Td>
+                  <Td>
+                    {row.source_module} {row.source_id ? `· ${row.source_id}` : ''}
+                  </Td>
+                  <Td>{row.opened_at ? new Date(row.opened_at).toLocaleDateString() : '—'}</Td>
+                  <Td>{row.status}</Td>
+                  {canEdit ? (
+                    <Td>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={async () => {
+                          await apiPost(`/api/hms/hiv/linkage-queue/${row.id}/close`, { enrolled: true });
+                          await load();
+                          notify('Marked enrolled on linkage queue');
+                        }}
+                      >
+                        Enrolled
+                      </Button>
+                    </Td>
+                  ) : null}
+                </TableRow>
+              ))}
+              {!linkageQueue.length ? (
+                <TableRow>
+                  <Td colSpan={canEdit ? 5 : 4}>No open linkage cases.</Td>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+        </Card>
       ) : null}
 
       {tab === 'refills' ? (

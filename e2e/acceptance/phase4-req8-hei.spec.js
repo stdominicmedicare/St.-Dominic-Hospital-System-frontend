@@ -5,6 +5,7 @@ import { test, expect } from '@playwright/test';
 import {
   seedAcceptanceStaffAndStock,
   registerPatient,
+  dualIdFor,
   RUN_STAMP,
 } from '../helpers/seed.js';
 import { apiJson } from '../helpers/auth.js';
@@ -65,6 +66,7 @@ test.beforeAll(async ({ request }) => {
       mode: 'svd',
       outcome: 'live_birth',
       newborn: { sex: 'female', weight_kg: 3.1 },
+      dual_id: dualIdFor(mother),
     },
   });
   expect(del.status, JSON.stringify(del.body)).toBeLessThan(300);

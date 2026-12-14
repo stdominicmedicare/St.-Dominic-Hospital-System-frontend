@@ -8,8 +8,7 @@ import {
   seedAcceptanceStaffAndStock,
   registerPatient,
   RUN_STAMP,
-  TODAY,
-} from '../helpers/seed.js';
+  TODAY,, dualIdFor} from '../helpers/seed.js';
 
 test.describe.configure({ mode: 'serial' });
 

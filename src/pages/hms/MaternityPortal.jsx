@@ -25,6 +25,7 @@ import { useAuthContext } from '../../auth/AuthContext';
 import { getFlags, getPortalAccess } from '../../permissions/hmsPermissions';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
 import PartographChart from '../../components/hms/PartographChart';
+import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
 
 /** Default matches backend PARTOGRAPH_FHR_INTERVAL_MIN */
 const FHR_INTERVAL_MIN = 30;
@@ -74,6 +75,18 @@ export default function MaternityPortal() {
   const [patients, setPatients] = useState([]);
   const [showAdmit, setShowAdmit] = useState(false);
   const [showDelivery, setShowDelivery] = useState(false);
+  const [dualIdOpen, setDualIdOpen] = useState(false);
+  const [stockPanel, setStockPanel] = useState({ snapshot: null, alerts: [] });
+  const [expected, setExpected] = useState({ expected_anc: [], referral_ins: [] });
+  const [refIn, setRefIn] = useState({
+    mother_name: '',
+    phone: '',
+    referring_facility: '',
+    reason: '',
+    edd: '',
+    blood_group: '',
+  });
+  const [showRefIn, setShowRefIn] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
   const [admit, setAdmit] = useState({ patient_id: '', bed: 'L1', cervix_cm: '', fhr: '', membranes: '' });
@@ -103,18 +116,24 @@ export default function MaternityPortal() {
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
   const load = useCallback(async () => {
-    try {
-      const [k, b, pts] = await Promise.all([
-        apiGet('/api/hms/maternity/kpis'),
-        apiGet('/api/hms/maternity/board'),
-        apiGet('/api/hms/patients?limit=100').catch(() => []),
-      ]);
-      setKpis(k);
-      setBoard(b || []);
-      setPatients(pts || []);
-    } catch (err) {
-      notify(err.message, 'error');
-    }
+    const [k, b, pts, stock, exp] = await Promise.all([
+      apiGet('/api/hms/maternity/kpis').catch((e) => {
+        notify(e.message, 'error');
+        return null;
+      }),
+      apiGet('/api/hms/maternity/board').catch((e) => {
+        notify(e.message, 'error');
+        return [];
+      }),
+      apiGet('/api/hms/patients?limit=100').catch(() => []),
+      apiGet('/api/hms/maternity/stock').catch(() => ({ snapshot: null, alerts: [] })),
+      apiGet('/api/hms/maternity/expected').catch(() => ({ expected_anc: [], referral_ins: [] })),
+    ]);
+    if (k) setKpis(k);
+    setBoard(b || []);
+    setPatients(Array.isArray(pts) ? pts : pts?.data || pts?.patients || []);
+    setStockPanel(stock || { snapshot: null, alerts: [] });
+    setExpected(exp || { expected_anc: [], referral_ins: [] });
   }, []);
 
   useEffect(() => {
@@ -218,7 +237,12 @@ export default function MaternityPortal() {
     lastAlert?.urgent || (latestPg && latestPg.alert && latestPg.alert !== 'On track')
   );
 
-  const saveDelivery = async () => {
+  const saveDelivery = () => {
+    if (!selected?.id) return;
+    setDualIdOpen(true);
+  };
+
+  const saveDeliveryAfterDualId = async (dualId) => {
     if (!selected?.id) return;
     setBusy(true);
     try {
@@ -229,6 +253,7 @@ export default function MaternityPortal() {
         attendant: del.attendant,
         blood_loss_ml: del.blood_loss_ml ? Number(del.blood_loss_ml) : null,
         complications: del.complications,
+        dual_id: dualId,
         newborn: {
           sex: del.sex,
           weight_kg: del.weight_kg ? Number(del.weight_kg) : null,
@@ -240,6 +265,7 @@ export default function MaternityPortal() {
       });
       const mrn = res.baby_patient?.mrn || res.baby_patient?.id?.slice(0, 8);
       notify(`Delivery saved · baby MRN ${mrn} · PNC + vaccines created`);
+      setDualIdOpen(false);
       setShowDelivery(false);
       setSelected(null);
       await load();
@@ -247,6 +273,15 @@ export default function MaternityPortal() {
       notify(err.message, 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const ackStockAlert = async (id) => {
+    try {
+      await apiPost(`/api/hms/maternity/stock-alerts/${id}/ack`, {});
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
     }
   };
 
@@ -264,6 +299,9 @@ export default function MaternityPortal() {
               <Button type="button" variant="secondary" disabled={!selected} onClick={() => setShowDelivery(true)}>
                 Record delivery
               </Button>
+              <Button type="button" variant="secondary" onClick={() => setShowRefIn(true)}>
+                + Referral-in
+              </Button>
             </>
           ) : null
         }
@@ -277,6 +315,101 @@ export default function MaternityPortal() {
         <KpiTile label="Deliveries MTD" value={kpis?.deliveries_mtd ?? '—'} />
         <KpiTile label="Beds free" value={kpis?.beds_free ?? '—'} subtitle="labour / PNC" />
       </div>
+
+      <Card className="space-y-3 p-4">
+        <h2 className="text-lg font-semibold">Expected arrivals (ANC due ≤ 2 weeks)</h2>
+        <ul className="space-y-1 text-sm">
+          {(expected.expected_anc || []).map((r) => (
+            <li key={r.id} className="flex flex-wrap justify-between gap-2">
+              <span>
+                {r.patient?.full_name || r.patient_id} · EDD {r.edd}
+                {r.high_risk ? ' · High risk' : ''}
+              </span>
+              <StatusChip status={r.high_risk ? 'urgent' : 'waiting'} label={r.blood_group || 'ANC'} />
+            </li>
+          ))}
+          {!expected.expected_anc?.length ? (
+            <li className="text-text-secondary">No ANC clients due within 2 weeks</li>
+          ) : null}
+        </ul>
+        <h3 className="pt-2 text-sm font-medium">External referral-in</h3>
+        <ul className="space-y-1 text-sm">
+          {(expected.referral_ins || []).map((r) => (
+            <li key={r.id}>
+              {r.mother_name} · {r.referring_facility || 'facility?'} · {r.status}
+            </li>
+          ))}
+          {!expected.referral_ins?.length ? (
+            <li className="text-text-secondary">No external referral-ins queued</li>
+          ) : null}
+        </ul>
+      </Card>
+
+      <Card className="space-y-3 p-4">
+        <h2 className="text-lg font-semibold">Labour board stock (blood & key drugs)</h2>
+        <p className="text-xs text-text-secondary">
+          Live view for maternity — low stock alerts are routed to this department.
+        </p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div>
+            <h3 className="mb-1 text-sm font-medium">Blood bank</h3>
+            <ul className="space-y-1 text-sm">
+              {(stockPanel.snapshot?.blood || []).map((b) => (
+                <li key={b.key} className="flex items-center justify-between gap-2">
+                  <span>{b.label}</span>
+                  <StatusChip
+                    status={b.status === 'ok' ? 'done' : 'urgent'}
+                    label={`${b.quantity} · ${b.status}`}
+                  />
+                </li>
+              ))}
+              {!stockPanel.snapshot?.blood?.length ? (
+                <li className="text-text-secondary">No available units listed</li>
+              ) : null}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-1 text-sm font-medium">Key drugs</h3>
+            <ul className="space-y-1 text-sm">
+              {(stockPanel.snapshot?.drugs?.length
+                ? stockPanel.snapshot.drugs
+                : [
+                    { key: 'oxytocin', label: 'oxytocin', quantity: 0, status: 'critical' },
+                    { key: 'misoprostol', label: 'misoprostol', quantity: 0, status: 'critical' },
+                    { key: 'magnesium sulfate', label: 'magnesium sulfate', quantity: 0, status: 'critical' },
+                    { key: 'tranexamic acid', label: 'tranexamic acid', quantity: 0, status: 'critical' },
+                  ]
+              ).map((d) => (
+                <li key={d.key} className="flex items-center justify-between gap-2">
+                  <span>{d.label}</span>
+                  <StatusChip
+                    status={d.status === 'ok' ? 'done' : 'urgent'}
+                    label={`${d.quantity} · ${d.status}`}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        {(stockPanel.alerts || []).length ? (
+          <div className="space-y-2 border-t border-border pt-3">
+            <h3 className="text-sm font-medium">Department stock alerts</h3>
+            {(stockPanel.alerts || []).map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>
+                  <StatusChip status={a.severity === 'critical' ? 'urgent' : 'waiting'} label={a.severity} />{' '}
+                  {a.message || a.item_label}
+                </span>
+                {canEdit ? (
+                  <Button type="button" variant="secondary" onClick={() => ackStockAlert(a.id)}>
+                    Acknowledge
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Card>
 
       <IcuBedSummary />
 
@@ -540,6 +673,77 @@ export default function MaternityPortal() {
           </label>
           <Button type="button" disabled={busy} onClick={saveDelivery}>
             Save delivery → create PNC & vaccine schedule
+          </Button>
+        </div>
+      </Modal>
+
+      <DualIdConfirmModal
+        open={dualIdOpen}
+        onClose={() => setDualIdOpen(false)}
+        onConfirm={saveDeliveryAfterDualId}
+        patient={selected?.patient}
+        actionLabel="Confirm & record delivery"
+        busy={busy}
+      />
+
+      <Modal open={showRefIn} onClose={() => setShowRefIn(false)} title="Referral-in intake">
+        <div className="space-y-3">
+          <Input
+            placeholder="Mother name"
+            value={refIn.mother_name}
+            onChange={(e) => setRefIn((r) => ({ ...r, mother_name: e.target.value }))}
+          />
+          <Input
+            placeholder="Phone"
+            value={refIn.phone}
+            onChange={(e) => setRefIn((r) => ({ ...r, phone: e.target.value }))}
+          />
+          <Input
+            placeholder="Referring facility"
+            value={refIn.referring_facility}
+            onChange={(e) => setRefIn((r) => ({ ...r, referring_facility: e.target.value }))}
+          />
+          <Input
+            placeholder="Reason"
+            value={refIn.reason}
+            onChange={(e) => setRefIn((r) => ({ ...r, reason: e.target.value }))}
+          />
+          <Input
+            type="date"
+            value={refIn.edd}
+            onChange={(e) => setRefIn((r) => ({ ...r, edd: e.target.value }))}
+          />
+          <Input
+            placeholder="Blood group"
+            value={refIn.blood_group}
+            onChange={(e) => setRefIn((r) => ({ ...r, blood_group: e.target.value }))}
+          />
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await apiPost('/api/hms/maternity/referral-ins', refIn);
+                notify('Referral-in recorded');
+                setShowRefIn(false);
+                setRefIn({
+                  mother_name: '',
+                  phone: '',
+                  referring_facility: '',
+                  reason: '',
+                  edd: '',
+                  blood_group: '',
+                });
+                await load();
+              } catch (err) {
+                notify(err.message, 'error');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save referral-in
           </Button>
         </div>
       </Modal>

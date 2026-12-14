@@ -5,6 +5,7 @@ import { test, expect } from '@playwright/test';
 import {
   seedAcceptanceStaffAndStock,
   registerPatient,
+  dualIdFor,
   RUN_STAMP,
 } from '../helpers/seed.js';
 import { apiJson } from '../helpers/auth.js';
@@ -72,7 +73,7 @@ test('REQ-14 lab: unpaid blocks sample collect; pay then collect works', async (
 
   const blocked = await apiJson(request, 'PATCH', `/api/hms/lab/orders/${labOrderId}`, {
     token: fx.tokens.lab,
-    data: { status: 'sample_collected' },
+    data: { status: 'sample_collected', dual_id: dualIdFor(cashPatient) },
   });
   expect([400, 402]).toContain(blocked.status);
   expect(String(blocked.body?.error || '') + String(blocked.body?.code || '')).toMatch(
@@ -98,7 +99,7 @@ test('REQ-14 lab: unpaid blocks sample collect; pay then collect works', async (
 
   const collected = await apiJson(request, 'PATCH', `/api/hms/lab/orders/${labOrderId}`, {
     token: fx.tokens.lab,
-    data: { status: 'sample_collected' },
+    data: { status: 'sample_collected', dual_id: dualIdFor(cashPatient) },
   });
   expect(collected.status, JSON.stringify(collected.body)).toBeLessThan(300);
   expect(['sample_collected', 'collected']).toContain(
@@ -140,6 +141,7 @@ test('REQ-14 pharmacy: unpaid blocks dispense; pay then dispense works', async (
           frequency: 'OD',
         },
       ],
+      dual_id: dualIdFor(cashPatient),
     },
   });
   expect(rx.status, JSON.stringify(rx.body)).toBeLessThan(300);
@@ -148,7 +150,7 @@ test('REQ-14 pharmacy: unpaid blocks dispense; pay then dispense works', async (
 
   const blocked = await apiJson(request, 'POST', `/api/hms/pharmacy/prescriptions/${rxId}/dispense`, {
     token: fx.tokens.pharmacy,
-    data: {},
+    data: { dual_id: dualIdFor(cashPatient) },
   });
 
   // If medicine price is 0, gate allows (zero-total). Prefer assert when payment required.
@@ -174,7 +176,7 @@ test('REQ-14 pharmacy: unpaid blocks dispense; pay then dispense works', async (
 
     const ok = await apiJson(request, 'POST', `/api/hms/pharmacy/prescriptions/${rxId}/dispense`, {
       token: fx.tokens.pharmacy,
-      data: {},
+      data: { dual_id: dualIdFor(cashPatient) },
     });
     expect(ok.status, JSON.stringify(ok.body)).toBeLessThan(300);
     expect(['dispensed', 'active']).toContain(ok.body.status);
@@ -208,7 +210,7 @@ test('REQ-14 urgent lab bypasses pay-before (emergency exception)', async ({ req
 
   const collected = await apiJson(request, 'PATCH', `/api/hms/lab/orders/${id}`, {
     token: fx.tokens.lab,
-    data: { status: 'sample_collected' },
+    data: { status: 'sample_collected', dual_id: dualIdFor(cashPatient) },
   });
   expect(collected.status, JSON.stringify(collected.body)).toBeLessThan(300);
 });

@@ -18,6 +18,8 @@ import {
   usePatientPrescriptions,
   usePatientDoctors,
   useBookAppointment,
+  useBookAppointmentWithPay,
+  usePatientAppointmentAction,
   usePatientAmbulanceRequests,
   useCreateAmbulanceRequest,
   useCancelAmbulanceRequest,
@@ -80,7 +82,13 @@ export default function PatientDashboard() {
   const [bookOpen, setBookOpen] = useState(false);
   const [ambulanceOpen, setAmbulanceOpen] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
-  const [bookForm, setBookForm] = useState({ doctor_id: '', scheduled_at: '', notes: '' });
+  const [bookForm, setBookForm] = useState({
+    doctor_id: '',
+    scheduled_at: '',
+    notes: '',
+    payment_method: 'mobile_money',
+  });
+  const [portalPrefs, setPortalPrefs] = useState({ hide_hiv: false, hide_fp: false });
   const [ambulanceForm, setAmbulanceForm] = useState({ from_address: '', to_address: '', priority: 'Medium' });
 
   const { data: stats, isLoading: statsLoading } = usePatientStats();
@@ -93,6 +101,8 @@ export default function PatientDashboard() {
   const { data: icuReport = [], isLoading: icuReportLoading } = usePatientIcuMonitoringReport();
   const { data: transfusionHistory = [], isLoading: transfusionLoading } = usePatientTransfusionHistory();
   const bookMutation = useBookAppointment();
+  const bookPayMutation = useBookAppointmentWithPay();
+  const appointmentAction = usePatientAppointmentAction();
   const createAmbulanceMutation = useCreateAmbulanceRequest();
   const cancelAmbulanceMutation = useCancelAmbulanceRequest();
   const [icuReportModal, setIcuReportModal] = useState(false);
@@ -118,14 +128,20 @@ export default function PatientDashboard() {
       return;
     }
     try {
-      await bookMutation.mutateAsync({
+      const payload = {
         doctor_id: bookForm.doctor_id,
         scheduled_at: new Date(bookForm.scheduled_at).toISOString(),
         notes: bookForm.notes || undefined,
+        payment_method: bookForm.payment_method,
+        consultation_fee: 50,
+      };
+      const r = await bookPayMutation.mutateAsync(payload);
+      setToast({
+        show: true,
+        message: r?.sms_confirmation || r?.receipt ? 'Booked & paid (simulated)' : 'Appointment requested',
       });
-      setToast({ show: true, message: 'Appointment requested' });
       setBookOpen(false);
-      setBookForm({ doctor_id: '', scheduled_at: '', notes: '' });
+      setBookForm({ doctor_id: '', scheduled_at: '', notes: '', payment_method: 'mobile_money' });
     } catch (err) {
       setToast({ show: true, message: err.message || 'Booking failed', type: 'error' });
     }
@@ -168,6 +184,39 @@ export default function PatientDashboard() {
 
   return (
     <div className="space-y-4 md:space-y-6">
+      <Card title="Portal privacy (REQ-117)">
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={portalPrefs.hide_hiv}
+              onChange={(e) => setPortalPrefs((p) => ({ ...p, hide_hiv: e.target.checked }))}
+            />
+            Hide HIV from my portal view
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={portalPrefs.hide_fp}
+              onChange={(e) => setPortalPrefs((p) => ({ ...p, hide_fp: e.target.checked }))}
+            />
+            Hide family planning from portal
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              const { apiPatch } = await import('../../services/api');
+              await apiPatch('/api/patient/preferences', { ...portalPrefs, portal_consent: true });
+              setToast({ show: true, message: 'Portal preferences saved' });
+            }}
+          >
+            Save consent
+          </Button>
+        </div>
+      </Card>
+
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
@@ -257,9 +306,24 @@ export default function PatientDashboard() {
                         </p>
                       </div>
                     </div>
-                    <Badge variant={isUpcoming ? 'primary' : 'success'} className="w-fit shrink-0">
-                      {status === 'pending' ? 'Upcoming' : status === 'confirmed' ? 'Confirmed' : status}
-                    </Badge>
+                    <div className="flex flex-col items-end gap-2">
+                      <Badge variant={isUpcoming ? 'primary' : 'success'} className="w-fit shrink-0">
+                        {status === 'pending' ? 'Upcoming' : status === 'confirmed' ? 'Confirmed' : status}
+                      </Badge>
+                      {isUpcoming ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            await appointmentAction.mutateAsync({ id: apt.id, action: 'cancel', reason: 'Patient portal' });
+                            setToast({ show: true, message: 'Cancellation requested (SMS sent)' });
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      ) : null}
+                    </div>
                   </Card>
                 );
               })}
@@ -555,6 +619,15 @@ export default function PatientDashboard() {
             value={bookForm.notes}
             onChange={(e) => setBookForm((f) => ({ ...f, notes: e.target.value }))}
             placeholder="Reason for visit"
+          />
+          <Select
+            label="Pay consultation fee (simulated)"
+            value={bookForm.payment_method}
+            onChange={(e) => setBookForm((f) => ({ ...f, payment_method: e.target.value }))}
+            options={[
+              { value: 'mobile_money', label: 'Mobile money' },
+              { value: 'card', label: 'Card' },
+            ]}
           />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setBookOpen(false)}>

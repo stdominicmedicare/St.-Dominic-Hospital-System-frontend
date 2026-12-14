@@ -86,6 +86,19 @@ export const STAFF = {
     role: 'Doctor',
     flags: { can_access_hiv: true, can_export_reports: true },
   },
+  // Phase 5 Batch B/D smoke — ICU + Blood bank operators (app_role enum values)
+  icu: {
+    email: 'acc-icu@memon1.local',
+    password: 'AccIcu@123!',
+    fullName: 'Acceptance ICU Nurse',
+    role: 'ICU',
+  },
+  bloodbank: {
+    email: 'acc-blood@memon1.local',
+    password: 'AccBlood@123!',
+    fullName: 'Acceptance Blood Bank',
+    role: 'BloodBank',
+  },
 };
 
 async function adminClient() {
@@ -283,6 +296,15 @@ export async function seedAcceptanceStaffAndStock(request, { force = false } = {
   }
 
   return result;
+}
+
+/** REQ-84 — dual-identifier payload for risky API actions in acceptance tests. */
+export function dualIdFor(patient = {}) {
+  return {
+    name: patient.full_name || `${patient.first_name || ''} ${patient.last_name || ''}`.trim(),
+    mrn: patient.mrn || null,
+    date_of_birth: patient.date_of_birth || patient.dob || null,
+  };
 }
 
 export async function registerPatient(request, token, overrides = {}) {

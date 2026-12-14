@@ -6,8 +6,7 @@ import {
   seedAcceptanceStaffAndStock,
   registerPatient,
   RUN_STAMP,
-  STAFF,
-} from '../helpers/seed.js';
+  STAFF,, dualIdFor} from '../helpers/seed.js';
 import { loginAs, logout, gotoHms } from '../helpers/loginUi.js';
 import { shot, resetShotCounters } from '../helpers/screenshot.js';
 import { apiJson } from '../helpers/auth.js';

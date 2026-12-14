@@ -2,7 +2,7 @@
  * Doctor Dashboard – patients, appointments, medical records, prescriptions,
  * ICU transfer, doctor-initiated ambulance requests, blood requests.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Card,
   Button,
@@ -11,6 +11,7 @@ import {
   Input,
   Select,
 } from '../../components/common';
+import { apiGet, apiPost } from '../../services/api';
 import {
   useDoctorPatients,
   useDoctorAppointments,
@@ -69,7 +70,9 @@ function isPastDate(dateString) {
 }
 
 export default function DoctorDashboard() {
-  const [activeSection, setActiveSection] = useState('appointments');
+  const [activeSection, setActiveSection] = useState('inbox');
+  const [inbox, setInbox] = useState([]);
+  const [handoffUserId, setHandoffUserId] = useState('');
   const [recordModal, setRecordModal] = useState(false);
   const [prescriptionModal, setPrescriptionModal] = useState(false);
   const [rejectModal, setRejectModal] = useState(null);
@@ -117,6 +120,60 @@ export default function DoctorDashboard() {
     const t = setTimeout(() => setToast((p) => ({ ...p, show: false })), 3000);
     return () => clearTimeout(t);
   }, [toast.show]);
+
+  const loadInbox = useCallback(async () => {
+    try {
+      const rows = await apiGet('/api/hms/doctor/inbox');
+      setInbox(rows || []);
+    } catch {
+      setInbox([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInbox();
+    const t = setInterval(loadInbox, 60000);
+    return () => clearInterval(t);
+  }, [loadInbox]);
+
+  const ackInboxItem = async (item) => {
+    try {
+      await apiPost('/api/hms/doctor/inbox/ack', {
+        notification_id: item.notification_id || undefined,
+        lab_order_id: item.kind === 'lab_result' && !item.inbox_item_id ? item.resource_id : undefined,
+        inbox_item_id: item.inbox_item_id || undefined,
+        follow_up_action: item.follow_up_action || undefined,
+      });
+      setToast({ show: true, message: 'Acknowledged' });
+      await loadInbox();
+    } catch (err) {
+      setToast({ show: true, message: err.message || 'Failed', type: 'error' });
+    }
+  };
+
+  const escalateInbox = async () => {
+    try {
+      const r = await apiPost('/api/hms/doctor/inbox/escalate', { older_than_minutes: 30 });
+      setToast({ show: true, message: `Escalated ${r.escalated || 0} item(s)` });
+      await loadInbox();
+    } catch (err) {
+      setToast({ show: true, message: err.message || 'Failed', type: 'error' });
+    }
+  };
+
+  const clockOutHandoff = async () => {
+    if (!handoffUserId) {
+      setToast({ show: true, message: 'Enter duty doctor user id', type: 'error' });
+      return;
+    }
+    try {
+      const r = await apiPost('/api/hms/doctor/clock-out-handoff', { to_user_id: handoffUserId });
+      setToast({ show: true, message: `Handed off ${r.moved || 0} item(s)` });
+      await loadInbox();
+    } catch (err) {
+      setToast({ show: true, message: err.message || 'Failed', type: 'error' });
+    }
+  };
 
   const handleAccept = async (apt) => {
     try {
@@ -237,6 +294,7 @@ export default function DoctorDashboard() {
   };
 
   const sections = [
+    { id: 'inbox', label: 'Urgency inbox', icon: Clock },
     { id: 'appointments', label: 'Appointments', icon: Calendar },
     { id: 'patients', label: 'Patients', icon: Users },
     { id: 'record', label: 'New Record', icon: FileText },
@@ -271,6 +329,58 @@ export default function DoctorDashboard() {
           ))}
         </nav>
       </div>
+
+      {activeSection === 'inbox' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-text-primary">Urgency inbox</h2>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={escalateInbox}>
+                Escalate unacked criticals
+              </Button>
+              <Button type="button" variant="secondary" onClick={loadInbox}>
+                Refresh
+              </Button>
+            </div>
+          </div>
+          <p className="text-sm text-text-secondary">
+            Lab results, ICU warnings and referrals sorted by urgency. Acknowledge or escalate.
+          </p>
+          <div className="space-y-2">
+            {inbox.map((item) => (
+              <Card key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge>{item.urgency || 'routine'}</Badge>
+                    <span className="font-medium">{item.title}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-text-secondary">{item.body}</p>
+                  <p className="text-xs text-text-muted">{item.created_at ? formatDateTime(item.created_at) : ''}</p>
+                </div>
+                {!item.acknowledged_at ? (
+                  <Button type="button" onClick={() => ackInboxItem(item)}>
+                    Acknowledge
+                  </Button>
+                ) : (
+                  <Badge>Acked</Badge>
+                )}
+              </Card>
+            ))}
+            {!inbox.length ? <Card><p className="text-text-muted">Inbox clear.</p></Card> : null}
+          </div>
+          <Card className="space-y-2 p-3">
+            <h3 className="text-sm font-semibold">Clock-out handoff</h3>
+            <Input
+              placeholder="Duty doctor user UUID"
+              value={handoffUserId}
+              onChange={(e) => setHandoffUserId(e.target.value)}
+            />
+            <Button type="button" variant="secondary" onClick={clockOutHandoff}>
+              Hand open items to duty doctor
+            </Button>
+          </Card>
+        </div>
+      )}
 
       {activeSection === 'appointments' && (
         <div className="space-y-6">

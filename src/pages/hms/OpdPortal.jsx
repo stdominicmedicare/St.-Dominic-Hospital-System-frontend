@@ -25,6 +25,8 @@ import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { canOpdAction, getPortalAccess } from '../../permissions/hmsPermissions';
 import PatientSafetyBanner from '../../components/hms/PatientSafetyBanner';
+import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
+import SentReceivedPanel from '../../components/hms/SentReceivedPanel';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
 
 const STEPS = [
@@ -128,6 +130,11 @@ export default function OpdPortal() {
   });
   const [labIds, setLabIds] = useState([]);
   const [rxText, setRxText] = useState('');
+  const [rxProvisional, setRxProvisional] = useState(false);
+  const [rxWaitForResult, setRxWaitForResult] = useState(false);
+  const [dxProvisional, setDxProvisional] = useState(false);
+  const [dxAwaitingLab, setDxAwaitingLab] = useState(false);
+  const [dualIdOpen, setDualIdOpen] = useState(false);
   const [followUpAt, setFollowUpAt] = useState('');
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
@@ -238,6 +245,10 @@ export default function OpdPortal() {
     });
     setLabIds([]);
     setRxText('');
+    setRxProvisional(Boolean(row.diagnosis_provisional));
+    setRxWaitForResult(false);
+    setDxProvisional(Boolean(row.diagnosis_provisional));
+    setDxAwaitingLab(Boolean(row.diagnosis_awaiting_lab));
     setFollowUpAt('');
     setIcuForm({ priority_level: row.is_urgent ? 'critical' : 'high', request_notes: '' });
     setAmbForm((f) => ({
@@ -419,16 +430,35 @@ export default function OpdPortal() {
     }
   };
 
-  const prescribe = async () => {
+  const prescribe = () => {
     if (!selected || !canEdit) return;
     if (!rxText.trim()) return notify('Enter medication text', 'error');
+    if (rxWaitForResult) {
+      return notify('Waiting for lab result — prescription not sent. Uncheck wait or mark provisional.', 'error');
+    }
+    setDualIdOpen(true);
+  };
+
+  const prescribeAfterDualId = async (dualId) => {
+    if (!selected || !canEdit) return;
     setBusy(true);
     try {
+      // Persist provisional diagnosis flags with prescribe
+      await apiPatch(`/api/hms/opd/${selected.id}`, {
+        diagnosis: form.diagnosis,
+        diagnosis_icd10: form.diagnosis_icd10,
+        diagnosis_provisional: dxProvisional || rxProvisional,
+        diagnosis_awaiting_lab: dxAwaitingLab || rxWaitForResult,
+      });
       await apiPost(`/api/hms/opd/${selected.id}/prescribe`, {
         items: [{ medication_text: rxText.trim(), quantity: 1 }],
+        is_provisional: rxProvisional || dxProvisional,
+        wait_for_result: rxWaitForResult,
+        dual_id: dualId,
       });
       await apiPatch(`/api/hms/opd/${selected.id}`, { status: 'lab_pharmacy' });
-      notify('Prescription sent to pharmacy');
+      setDualIdOpen(false);
+      notify(rxProvisional || dxProvisional ? 'Provisional prescription sent to pharmacy' : 'Prescription sent to pharmacy');
       await load();
     } catch (err) {
       notify(err.message, 'error');
@@ -834,6 +864,32 @@ export default function OpdPortal() {
                   </ul>
                 ) : null}
               </label>
+              <div className="flex flex-wrap gap-4 text-xs text-text-secondary">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={dxProvisional}
+                    onChange={(e) => {
+                      setDxProvisional(e.target.checked);
+                      if (e.target.checked) setDxAwaitingLab(false);
+                    }}
+                  />
+                  Provisional diagnosis (lab pending)
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={dxAwaitingLab}
+                    onChange={(e) => {
+                      setDxAwaitingLab(e.target.checked);
+                      if (e.target.checked) setDxProvisional(false);
+                    }}
+                  />
+                  Wait for lab result
+                </label>
+              </div>
               <label className="block text-sm">
                 <span className="mb-1 block text-text-secondary">Plan / notes</span>
                 <Input
@@ -928,6 +984,30 @@ export default function OpdPortal() {
                     value={rxText}
                     onChange={(e) => setRxText(e.target.value)}
                   />
+                  <div className="flex flex-wrap gap-4 text-xs text-text-secondary">
+                    <label className="inline-flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={rxProvisional}
+                        onChange={(e) => {
+                          setRxProvisional(e.target.checked);
+                          if (e.target.checked) setRxWaitForResult(false);
+                        }}
+                      />
+                      Provisional Rx (pending lab)
+                    </label>
+                    <label className="inline-flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={rxWaitForResult}
+                        onChange={(e) => {
+                          setRxWaitForResult(e.target.checked);
+                          if (e.target.checked) setRxProvisional(false);
+                        }}
+                      />
+                      Wait for result (do not prescribe)
+                    </label>
+                  </div>
                   <Button type="button" variant="secondary" disabled={busy} onClick={prescribe}>
                     Prescribe
                   </Button>
@@ -1127,6 +1207,17 @@ export default function OpdPortal() {
           </Button>
         </div>
       </Modal>
+
+      <DualIdConfirmModal
+        open={dualIdOpen}
+        onClose={() => setDualIdOpen(false)}
+        onConfirm={prescribeAfterDualId}
+        patient={selected?.patient}
+        actionLabel="Confirm & prescribe"
+        busy={busy}
+      />
+
+      <SentReceivedPanel portalKey="opd" canEdit={canConsult} />
 
       <Toast visible={toast.visible} message={toast.message} type={toast.type} />
     </div>

@@ -38,6 +38,7 @@ import PharmacyPortal from './pages/hms/PharmacyPortal';
 import BillingPortal from './pages/hms/BillingPortal';
 import AncPortal from './pages/hms/AncPortal';
 import MaternityPortal from './pages/hms/MaternityPortal';
+import WardsPortal from './pages/hms/WardsPortal';
 import PncPortal from './pages/hms/PncPortal';
 import ImmunizationPortal from './pages/hms/ImmunizationPortal';
 import FpPortal from './pages/hms/FpPortal';
@@ -45,6 +46,9 @@ import HivPortal from './pages/hms/HivPortal';
 import ReportsPortal from './pages/hms/ReportsPortal';
 import RolesPortal from './pages/hms/RolesPortal';
 import SecurityPortal from './pages/hms/SecurityPortal';
+import EmergencyPortal from './pages/hms/EmergencyPortal';
+import TheatrePortal from './pages/hms/TheatrePortal';
+import SpecialistClinicsPortal from './pages/hms/SpecialistClinicsPortal';
 
 const HMS_STAFF_ROLES = [
   'Admin',
@@ -88,6 +92,7 @@ function HmsPortal({ portal, title, purpose, screen, steps, currentStep }) {
   else if (portal === 'billing') body = <BillingPortal />;
   else if (portal === 'anc') body = <AncPortal />;
   else if (portal === 'maternity') body = <MaternityPortal />;
+  else if (portal === 'wards') body = <WardsPortal />;
   else if (portal === 'pnc') body = <PncPortal />;
   else if (portal === 'immunization') body = <ImmunizationPortal />;
   else if (portal === 'fp') body = <FpPortal />;
@@ -95,6 +100,9 @@ function HmsPortal({ portal, title, purpose, screen, steps, currentStep }) {
   else if (portal === 'reports') body = <ReportsPortal />;
   else if (portal === 'roles') body = <RolesPortal />;
   else if (portal === 'security') body = <SecurityPortal />;
+  else if (portal === 'emergency') body = <EmergencyPortal />;
+  else if (portal === 'theatre') body = <TheatrePortal />;
+  else if (portal === 'specialist') body = <SpecialistClinicsPortal />;
 
   return (
     <ProtectedRoute>
@@ -517,6 +525,7 @@ export default function App() {
           <Route path="/hms" element={<HmsPortal portal="home" title="Home dashboard" purpose="Department activity and portal launcher." screen="00" />} />
           <Route path="/hms/patients" element={<HmsPortal portal="patients" title="Patient registration & records" purpose="Register every patient once; one shared MRN across portals." screen="13" steps={['Search', 'Register / open', 'Print card']} />} />
           <Route path="/hms/opd" element={<HmsPortal portal="opd" title="OPD (Outpatient)" purpose="Manage every outpatient visit from arrival to exit." screen="01" steps={['Arrive', 'Triage', 'Consult', 'Exit']} currentStep={0} />} />
+          <Route path="/hms/wards" element={<HmsPortal portal="wards" title="General wards" purpose="Admit patients to general ward beds outside maternity." screen="45" steps={['Admit', 'On ward', 'Discharge']} />} />
           <Route path="/hms/appointments" element={<HmsPortal portal="appointments" title="Appointments & follow-up" purpose="Book, reschedule and track appointments for every clinic." screen="02" steps={['Booked', 'Arrived', 'Seen', 'Missed']} />} />
           <Route path="/hms/lab" element={<HmsPortal portal="lab" title="Laboratory" purpose="Receive test requests, collect samples, enter and verify results." screen="03" steps={['Requested', 'Collected', 'In progress', 'Verified']} />} />
           <Route path="/hms/pharmacy" element={<HmsPortal portal="pharmacy" title="Pharmacy & medicine inventory" purpose="Dispense prescriptions and keep stock accurate." screen="04" steps={['Prescribed', 'Ready', 'Dispensed']} />} />
@@ -530,6 +539,9 @@ export default function App() {
           <Route path="/hms/reports" element={<HmsPortal portal="reports" title="Reports & statistics" purpose="Monthly and custom reports for management and government returns." screen="12" steps={['Filter', 'Run', 'Export']} />} />
           <Route path="/hms/roles" element={<HmsPortal portal="roles" title="Users & roles" purpose="Six roles decide which portals each staff member can see and change." screen="14" steps={['Select user', 'Assign role', 'Set flags']} />} />
           <Route path="/hms/security" element={<HmsPortal portal="security" title="Security, audit log & backups" purpose="Who did what and when; append-only audit; backup status." screen="15" steps={['Filter', 'Review', 'Export']} />} />
+          <Route path="/hms/emergency" element={<HmsPortal portal="emergency" title="Emergency" purpose="Triage, resuscitation, unknown-patient quick registration." screen="184" />} />
+          <Route path="/hms/theatre" element={<HmsPortal portal="theatre" title="Theatre" purpose="Theatre list, WHO checklist, anaesthesia and recovery." screen="186" />} />
+          <Route path="/hms/specialist" element={<HmsPortal portal="specialist" title="Specialist clinics" purpose="Specialty sessions, referrals in, consultation form." screen="176" />} />
 
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />

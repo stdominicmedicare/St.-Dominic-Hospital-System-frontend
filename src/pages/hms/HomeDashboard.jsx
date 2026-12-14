@@ -12,7 +12,7 @@ import PageHeader from '../../components/common/PageHeader';
 import KpiTile from '../../components/common/KpiTile';
 import StatusChip from '../../components/common/StatusChip';
 import { Button, Card } from '../../components/common';
-import { apiGet } from '../../services/api';
+import { apiGet, apiPost } from '../../services/api';
 
 /**
  * Screen 00 — Home dashboard + department launcher (Phase 4).
@@ -25,6 +25,7 @@ export default function HomeDashboard() {
   const [counts, setCounts] = useState(null);
   const [aligned, setAligned] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  const [backEntry, setBackEntry] = useState({ patient_id: '', module: 'opd', summary: '' });
 
   useEffect(() => {
     let cancelled = false;
@@ -271,6 +272,38 @@ export default function HomeDashboard() {
               </ul>
             </Card>
           ) : null}
+          <Card title="Downtime back-entry (REQ-76)">
+            <form
+              className="space-y-2 text-sm"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!backEntry.patient_id || !backEntry.summary) return;
+                await apiPost('/api/hms/back-entries', {
+                  patient_id: backEntry.patient_id,
+                  module: backEntry.module,
+                  event_occurred_at: new Date().toISOString(),
+                  summary: backEntry.summary,
+                });
+                setBackEntry({ patient_id: '', module: 'opd', summary: '' });
+              }}
+            >
+              <input
+                className="w-full rounded border border-border px-2 py-1"
+                placeholder="Patient ID"
+                value={backEntry.patient_id}
+                onChange={(e) => setBackEntry((b) => ({ ...b, patient_id: e.target.value }))}
+              />
+              <input
+                className="w-full rounded border border-border px-2 py-1"
+                placeholder="What happened (paper form summary)"
+                value={backEntry.summary}
+                onChange={(e) => setBackEntry((b) => ({ ...b, summary: e.target.value }))}
+              />
+              <Button type="submit" size="sm" variant="secondary">
+                Queue back-entry sync
+              </Button>
+            </form>
+          </Card>
           <Card title="Needs attention">
             <p className="mb-3 text-xs text-text-muted">Each alert opens the record.</p>
             <ul className="space-y-3">
