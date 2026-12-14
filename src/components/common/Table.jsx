@@ -12,11 +12,8 @@ export default function Table({ children, className = '' }) {
 }
 
 export function TableHead({ children }) {
-  return (
-    <thead className="bg-surface-muted">
-      <tr>{children}</tr>
-    </thead>
-  );
+  // Children should be a TableRow (renders <tr>); do not wrap another <tr> here.
+  return <thead className="bg-surface-muted">{children}</thead>;
 }
 
 export function TableBody({ children }) {

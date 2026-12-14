@@ -2,6 +2,7 @@
  * Screen 08 — Immunization (Phase 3).
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import KpiTile from '../../components/common/KpiTile';
 import StatusChip from '../../components/common/StatusChip';
@@ -35,6 +36,7 @@ export default function ImmunizationPortal() {
   const access = getPortalAccess(role, 'immunization');
   const canEdit = ['edit', 'full'].includes(access);
   const canAdminSchedule = access === 'full';
+  const [searchParams] = useSearchParams();
 
   const [kpis, setKpis] = useState(null);
   const [overdue, setOverdue] = useState([]);
@@ -92,7 +94,8 @@ export default function ImmunizationPortal() {
     return () => clearTimeout(t);
   }, [toast.show]);
 
-  const openCard = async (patientId) => {
+  const openCard = useCallback(async (patientId) => {
+    if (!patientId) return;
     setSelectedPatient(patientId);
     try {
       const data = await apiGet(`/api/hms/immunization/cards/${patientId}`);
@@ -100,7 +103,12 @@ export default function ImmunizationPortal() {
     } catch (err) {
       notify(err.message, 'error');
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const pid = searchParams.get('patient');
+    if (pid) openCard(pid);
+  }, [searchParams, openCard]);
 
   const registerChild = async () => {
     setBusy(true);

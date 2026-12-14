@@ -75,8 +75,15 @@ export default function AppointmentsPortal() {
   });
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const [busy, setBusy] = useState(false);
+  const [immEarlyError, setImmEarlyError] = useState(null);
 
   const notify = (message, type = 'success') => setToast({ visible: true, message, type });
+
+  const reasonLooksLikeVaccine = (reason) => {
+    const r = String(reason || '').toLowerCase();
+    if (!r.trim()) return false;
+    return /vacc|imm|penta|opv|bcg|measles|yellow|rota|pcv|hep|dtp|ipv|hpv|dose|antigen/.test(r);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -128,20 +135,29 @@ export default function AppointmentsPortal() {
     return () => clearTimeout(t);
   }, [toast.visible]);
 
-  const book = async () => {
+  const book = async ({ allowEarly = false } = {}) => {
     if (!canEdit) return;
     setBusy(true);
+    setImmEarlyError(null);
     try {
       await apiPost('/api/hms/appointments', {
         ...form,
         scheduled_at: form.slot_start ? new Date(form.slot_start).toISOString() : null,
         slot_start: form.slot_start ? new Date(form.slot_start).toISOString() : null,
+        ...(allowEarly ? { allow_early: true } : {}),
       });
-      notify('Appointment booked');
+      notify(allowEarly ? 'Appointment booked (early-dose override)' : 'Appointment booked');
       setBookOpen(false);
+      setImmEarlyError(null);
       await load();
     } catch (err) {
-      notify(err.message, 'error');
+      const code = err.data?.code || err.data?.error_code;
+      if (err.status === 422 || code === 'IMM_TOO_EARLY') {
+        setImmEarlyError(err.message || 'Dose is too early for this child’s schedule');
+        notify(err.message || 'Immunization dose too early', 'error');
+      } else {
+        notify(err.message, 'error');
+      }
     } finally {
       setBusy(false);
     }
@@ -196,6 +212,34 @@ export default function AppointmentsPortal() {
     }
   };
 
+  /** HTML 2.2 — send day-before SMS (defaults to tomorrow; pass viewed date if needed). */
+  const sendSmsReminders = async () => {
+    if (!canEdit) return;
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const target = tomorrow.toISOString().slice(0, 10);
+    if (
+      !window.confirm(
+        `Send SMS reminders for appointments on ${target} (reminder_sms + phone)?`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiPost('/api/hms/appointments/send-reminders', { date: target });
+      notify(
+        `SMS ${res.date}: sent ${res.sent}, skipped ${res.skipped}, failed ${res.failed} (${res.provider})`,
+        res.failed ? 'error' : 'success'
+      );
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const groupedWeek = useMemo(() => {
     if (tab !== 'week') return null;
     const map = {};
@@ -215,8 +259,17 @@ export default function AppointmentsPortal() {
         actions={
           canEdit ? (
             <>
-              <Button type="button" onClick={() => setBookOpen(true)}>
+              <Button
+                type="button"
+                onClick={() => {
+                  setImmEarlyError(null);
+                  setBookOpen(true);
+                }}
+              >
                 + Book appointment
+              </Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={sendSmsReminders}>
+                Send SMS reminders
               </Button>
               <Button type="button" variant="secondary" disabled={busy} onClick={markMissedEod}>
                 Run EOD · mark missed
@@ -356,7 +409,14 @@ export default function AppointmentsPortal() {
         </Card>
       </div>
 
-      <Modal open={bookOpen} onClose={() => setBookOpen(false)} title="Book appointment">
+      <Modal
+        open={bookOpen}
+        onClose={() => {
+          setBookOpen(false);
+          setImmEarlyError(null);
+        }}
+        title="Book appointment"
+      >
         <div className="space-y-3">
           <Select
             value={form.patient_id}
@@ -397,6 +457,25 @@ export default function AppointmentsPortal() {
             value={form.reason}
             onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
           />
+          {form.clinic === 'immunization' && reasonLooksLikeVaccine(form.reason) ? (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              Early vaccine doses are blocked by the API when the child is not yet due per schedule.
+              Use override only with clinical justification.
+            </p>
+          ) : null}
+          {immEarlyError ? (
+            <div className="space-y-2 rounded-md border border-[#A3162E]/40 bg-[#FDE7EA] px-3 py-2 text-sm text-[#A3162E]">
+              <p>{immEarlyError}</p>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => book({ allowEarly: true })}
+              >
+                Book anyway (override)
+              </Button>
+            </div>
+          ) : null}
           <Input
             placeholder="Phone for reminder"
             value={form.reminder_phone}
@@ -410,7 +489,11 @@ export default function AppointmentsPortal() {
             />
             Send SMS reminder the day before
           </label>
-          <Button type="button" disabled={busy || !form.patient_id || !form.slot_start} onClick={book}>
+          <Button
+            type="button"
+            disabled={busy || !form.patient_id || !form.slot_start}
+            onClick={() => book()}
+          >
             Save appointment
           </Button>
         </div>

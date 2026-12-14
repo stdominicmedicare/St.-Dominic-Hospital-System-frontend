@@ -25,6 +25,7 @@ import MidwifeDashboard from './dashboards/Midwife/MidwifeDashboard';
 import LabDashboard from './dashboards/Lab/LabDashboard';
 import ProgramsDashboard from './dashboards/Programs/ProgramsDashboard';
 import ChangePassword from './pages/ChangePassword';
+import MfaChallenge from './pages/MfaChallenge';
 import TestMap from './components/map/TestMap';
 import PortalGuard from './routes/PortalGuard';
 import HomeDashboard from './pages/hms/HomeDashboard';
@@ -124,6 +125,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <ChangePassword />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/mfa"
+            element={
+              <ProtectedRoute>
+                <MfaChallenge />
               </ProtectedRoute>
             }
           />

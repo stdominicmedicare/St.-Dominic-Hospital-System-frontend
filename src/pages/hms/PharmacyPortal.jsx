@@ -21,6 +21,7 @@ import {
   Toast,
 } from '../../components/common';
 import { apiGet, apiPost } from '../../services/api';
+import PatientSafetyBanner from '../../components/hms/PatientSafetyBanner';
 
 const TABS = [
   { id: 'dispense', label: 'To dispense' },
@@ -180,7 +181,7 @@ export default function PharmacyPortal() {
       <Toast show={toast.show} message={toast.message} type={toast.type} />
       <PageHeader
         title="Pharmacy & medicine inventory"
-        purpose="Dispense prescriptions and keep every batch, expiry and stock movement accurate."
+        purpose="Dispense prescriptions and keep every batch, expiry and stock movement accurate. Pharmacy role has full portal rights; payment is collected in Billing (Accounts). Coordinator/staff approval matrix beyond existing patterns is Phase 5."
         actions={
           <>
             <Button type="button" variant="primary" onClick={() => setTab('receive')}>
@@ -274,6 +275,12 @@ export default function PharmacyPortal() {
             ) : (
               <>
                 <p className="text-sm font-medium">{selectedRx.patient?.full_name}</p>
+                <PatientSafetyBanner
+                  allergies={selectedRx.allergies || selectedRx.patient?.allergies}
+                  weightKg={selectedRx.weight_kg}
+                  pregnancyStatus={selectedRx.pregnancy_status}
+                  keyLabs={selectedRx.key_labs}
+                />
                 <ul className="space-y-1 text-sm">
                   {(selectedRx.items || []).map((i) => (
                     <li key={i.id}>

@@ -42,8 +42,11 @@ export function useIcuAdmissionRequests(status = 'pending') {
 export function useApproveIcuRequest() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, assigned_bed_id }) =>
-      apiPost(`/api/icu/admission-requests/${id}/approve`, assigned_bed_id != null ? { assigned_bed_id } : {}),
+    mutationFn: ({ id, assigned_bed_id, handover }) =>
+      apiPost(`/api/icu/admission-requests/${id}/approve`, {
+        ...(assigned_bed_id != null ? { assigned_bed_id } : {}),
+        ...(handover ? { handover } : {}),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard });
       queryClient.invalidateQueries({ queryKey: ['icu', 'admission-requests'] });
@@ -111,10 +114,11 @@ export function useAddIcuMonitoringLog() {
 export function useDischargeIcuPatient() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ admissionRecordId, discharge_reason, final_status }) =>
+    mutationFn: ({ admissionRecordId, discharge_reason, final_status, handover }) =>
       apiPatch(`/api/icu/admission-records/${admissionRecordId}/discharge`, {
         discharge_reason,
         final_status,
+        ...(handover ? { handover } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard });
@@ -127,8 +131,11 @@ export function useDischargeIcuPatient() {
 export function useTransferBed() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ admissionRecordId, new_bed_id }) =>
-      apiPatch(`/api/icu/admission-records/${admissionRecordId}/transfer-bed`, { new_bed_id }),
+    mutationFn: ({ admissionRecordId, new_bed_id, handover }) =>
+      apiPatch(`/api/icu/admission-records/${admissionRecordId}/transfer-bed`, {
+        new_bed_id,
+        ...(handover ? { handover } : {}),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard });
       queryClient.invalidateQueries({ queryKey: keys.activePatients });

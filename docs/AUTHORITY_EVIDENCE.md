@@ -28,7 +28,7 @@ This is **not** a smoke pack. Evidence is from the acceptance suite under `front
 |---------|---------|-----------------|
 | **Pass** | Implemented + exercised (API and/or UI + screenshot) | Majority of core clinical / admin workflows |
 | **Partial** | Core works; UI shell leak, field/UX, or some report SQL gaps | PortalGuard URL leaks for denied roles; some reports; HIV write schema |
-| **Remaining** | Not built / ops / vendor | SMS, Admin MFA/2SV, HTTPS-only, off-site backups, patient-photos bucket if migration not applied; apply `20261107_clinical_role_split.sql` for native `Clerk` enum |
+| **Remaining** | Ops / platform | HTTPS-only, off-site backups; MessageBird live keys; enable Supabase TOTP + MFA env flags; patient-photos bucket if needed |
 
 **Do not claim 100% HTML yellow-box Pass.** Unfinished items are listed below.
 
@@ -60,9 +60,9 @@ Seed users are created under `acc-*@memon1.local` (see `frontend/e2e/helpers/see
 |------|-------------|--------|-------|
 | Register → OPD → lab → prescribe → complete → follow-up → dispense → pay | 13.x, 1.x, 3.x, 4.x, 11.x | **Pass** | `api-hms-full` |
 | ANC → admit → partograph → delivery → PNC → immunization → FP | 5–9 | **Pass** | Baby `linked_patient_id` created |
-| Appointments book / Arrived / EOD mark-missed | 2.1, 2.6, 2.9 | **Pass** | SMS checkbox UI only → **Remaining** end-to-end |
+| Appointments book / Arrived / EOD / SMS reminders | 2.1, 2.2, 2.6, 2.9 | **Pass** | Mock SMS in CI; MessageBird for live |
 | HIV deny without flag / list with flag | 10.1 | **Pass** (ACL) | HTS/ART **write** blocked by missing `hiv_hts_tests` table → **Remaining** (apply Phase 4 SQL) |
-| Users matrix + audit export + append-only 405 + backups | 14.x, 15.x | **Pass** | Off-site / MFA / HTTPS → **Remaining** |
+| Users matrix + audit + MFA TOTP + backups | 14.x, 15.x | **Pass** | Off-site / HTTPS → **Remaining**; MFA enforcement env-gated |
 | Reports catalog + run/export | 12.x | **Partial** | Catalog Pass; some types fail SQL (`opd_visits.diagnosis_text` missing, etc.) |
 
 ---
@@ -73,7 +73,7 @@ Seed users are created under `acc-*@memon1.local` (see `frontend/e2e/helpers/see
 |--------|-----|--------|-------------------|
 | 00 Home | 0.1–0.7 | **Pass** (UI) | `screenshots/00-home/` |
 | 01 OPD | 1.1–1.11 | **Pass** API; **Partial** UI check-in dropdown | `screenshots/01-opd/` |
-| 02 Appointments | 2.1–2.9 | **Pass** API; 2.2 SMS **Remaining** | `screenshots/02-appointments/` |
+| 02 Appointments | 2.1–2.9 | **Pass** API + SMS send-reminders (mock) | `screenshots/02-appointments/` |
 | 03 Lab | 3.1–3.11 | **Pass** API; UI portal loaded | `screenshots/03-lab/` |
 | 04 Pharmacy | 4.1–4.8 | **Pass** API + UI tabs | `screenshots/04-pharmacy/` |
 | 05 ANC | 5.1–5.10 | **Pass** API; UI loaded | `screenshots/05-anc/` |
@@ -85,17 +85,17 @@ Seed users are created under `acc-*@memon1.local` (see `frontend/e2e/helpers/see
 | 11 Billing | 11.1–11.9 | **Pass** API; UI loaded | `screenshots/11-billing/` |
 | 12 Reports | 12.1–12.5 | **Partial** — catalog/export for working types | `screenshots/12-reports/` |
 | 13 Patients | 13.1–13.7 | **Pass** API + UI register/dupes/print path | `screenshots/13-patients/` |
-| 14 Roles | 14.1–14.9 | **Pass** API + UI (8 roles + OPD gates); 2SV Admin **Remaining** | `screenshots/14-roles/` |
-| 15 Security | 15.1–15.6 | **Pass** audit/backup API+UI; platform HTTPS/MFA/off-site **Remaining** | `screenshots/15-security/` |
+| 14 Roles | 14.1–14.9 | **Pass** API + UI; Admin TOTP (14.5) Done | `screenshots/14-roles/` |
+| 15 Security | 15.1–15.6 | **Pass** audit/backup + TOTP; HTTPS/off-site **Remaining** | `screenshots/15-security/` |
 
 ---
 
 ## Remaining (must not be marked Pass)
 
-1. **SMS reminders** (2.2) — UI checkbox only; no SMS vendor.  
-2. **Admin 2SV / MFA** (14.5 / 15.4) — Supabase MFA not enforced.  
-3. **HTTPS-only, DB encryption at rest, off-site backup schedule/email** (15.3–15.4) — ops.  
-4. **Apply `20261107_clinical_role_split.sql`** — Statement 1 (`ADD VALUE 'Clerk'`) then Statement 2 (migrate Receptionist/RecordsOfficer). Until then seed falls back to Receptionist alias for `acc-clerk@…`.  
+1. **Brevo live keys** — set `SMS_PROVIDER=brevo` + `BREVO_API_KEY` (mock works in CI).  
+2. **Enable Supabase TOTP** + `ENABLE_SUPABASE_MFA` / `ENABLE_MFA_ENFORCEMENT` after Admin enroll (`MANUAL_STEPS.md`).  
+3. **HTTPS-only, DB encryption at rest, off-site backup schedule/email** (15.3) — ops.  
+4. **Apply `20261107_clinical_role_split.sql`** if not already — Statement 1 then 2 for `Clerk` enum.  
 5. **HIV clinical write tables** — `hiv_hts_tests` (and related) missing in live schema until Phase 4 migration applied.  
 6. **Some report SQL columns** — e.g. `opd_visits.diagnosis_text` absent → those report types Fail until migration/fix.  
 7. **Patient photo storage** — code present; bucket migration may still need apply (`MANUAL_STEPS.md`).  

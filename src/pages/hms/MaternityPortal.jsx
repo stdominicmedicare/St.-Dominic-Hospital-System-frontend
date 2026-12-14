@@ -23,6 +23,7 @@ import {
 import { apiGet, apiPost } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
+import IcuBedSummary from '../../components/hms/IcuBedSummary';
 
 const STEPS = ['Admitted', 'In labour · partograph', 'Delivered', '→ Postnatal', 'Discharged'];
 
@@ -218,6 +219,8 @@ export default function MaternityPortal() {
         <KpiTile label="Deliveries MTD" value={kpis?.deliveries_mtd ?? '—'} />
         <KpiTile label="Beds free" value={kpis?.beds_free ?? '—'} subtitle="labour / PNC" />
       </div>
+
+      <IcuBedSummary />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {board

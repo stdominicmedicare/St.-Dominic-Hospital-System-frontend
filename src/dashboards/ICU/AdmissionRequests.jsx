@@ -10,6 +10,7 @@ import {
   useRejectIcuRequest,
 } from '../../hooks/useIcuApi';
 import IcuPageNav from './IcuPageNav';
+import IcuHandoverModal from '../../components/hms/IcuHandoverModal';
 
 function formatDate(iso) {
   if (!iso) return '–';
@@ -19,6 +20,8 @@ function formatDate(iso) {
 export default function AdmissionRequests() {
   const [approveModal, setApproveModal] = useState(null);
   const [selectedBedId, setSelectedBedId] = useState('');
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [pendingApproveWithBed, setPendingApproveWithBed] = useState(false);
 
   const { data: dashboardData } = useIcuDashboard();
   const { data: requests = [], isLoading } = useIcuAdmissionRequests('pending');
@@ -42,12 +45,21 @@ export default function AdmissionRequests() {
       alert('Select a bed to assign');
       return;
     }
+    setPendingApproveWithBed(Boolean(withBed && bedId));
+    setHandoverOpen(true);
+  };
+
+  const confirmAdmitHandover = async (handover) => {
+    if (!approveModal) return;
+    const bedId = pendingApproveWithBed ? selectedBedId : null;
     approveRequest.mutate(
-      { id: approveModal.id, assigned_bed_id: bedId || undefined },
+      { id: approveModal.id, assigned_bed_id: bedId || undefined, handover },
       {
         onSuccess: () => {
+          setHandoverOpen(false);
           setApproveModal(null);
           setSelectedBedId('');
+          setPendingApproveWithBed(false);
         },
         onError: (e) => alert(e?.message || 'Failed'),
       }
@@ -110,7 +122,7 @@ export default function AdmissionRequests() {
       </Card>
 
       <Modal
-        open={!!approveModal}
+        open={!!approveModal && !handoverOpen}
         onClose={() => { setApproveModal(null); setSelectedBedId(''); }}
         title="Approve & Assign Bed"
       >
@@ -136,7 +148,7 @@ export default function AdmissionRequests() {
                 onClick={() => handleApprove(!!selectedBedId)}
                 disabled={approveRequest.isPending}
               >
-                {selectedBedId ? 'Approve & Admit to Bed' : 'Approve Only'}
+                {selectedBedId ? 'Continue · handover checklist' : 'Approve only · handover'}
               </Button>
               <Button variant="outline" onClick={() => handleReject(approveModal)}>
                 Reject
@@ -145,6 +157,17 @@ export default function AdmissionRequests() {
           </div>
         )}
       </Modal>
+
+      <IcuHandoverModal
+        open={handoverOpen}
+        onClose={() => setHandoverOpen(false)}
+        title="Handover · ICU admit"
+        eventType="admit"
+        admissionRecordId={null}
+        patientId={approveModal?.patient_id}
+        onConfirm={confirmAdmitHandover}
+        busy={approveRequest.isPending}
+      />
     </div>
   );
 }

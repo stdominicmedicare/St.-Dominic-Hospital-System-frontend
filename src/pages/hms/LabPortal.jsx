@@ -196,12 +196,29 @@ export default function LabPortal() {
     }
   };
 
+  const sortedWorklist = useMemo(() => {
+    const urgencyRank = (o) => {
+      const p = String(o.priority || '').toLowerCase();
+      if (p === 'stat') return 0;
+      if (p === 'urgent') return 1;
+      return 2;
+    };
+    return [...worklist].sort((a, b) => urgencyRank(a) - urgencyRank(b));
+  }, [worklist]);
+
+  const truncateNotes = (notes, max = 48) => {
+    const s = String(notes || '').trim();
+    if (!s) return '—';
+    return s.length > max ? `${s.slice(0, max)}…` : s;
+  };
+
   const exportRows = worklist.map((o) => [
     o.request_no || o.id?.slice(0, 8),
     o.patient?.full_name || o.patient_id,
     o.source || '',
     (o.items || []).map((i) => i.test?.name || '').join(', '),
     o.priority,
+    o.notes || '',
     o.status,
   ]);
 
@@ -212,14 +229,14 @@ export default function LabPortal() {
       <Toast show={toast.show} message={toast.message} type={toast.type} />
       <PageHeader
         title="Laboratory"
-        purpose="Receive test requests from every portal, collect samples, enter and verify results."
+        purpose="Receive test requests from every portal, collect samples, enter and verify results. Laboratory role has full portal rights; Verify requires can_verify_lab (coordinator approve pattern — Phase 5 expands staff/coordinator matrix)."
         actions={
           <>
             <Button type="button" variant="secondary" onClick={() => setShowCatalogue((v) => !v)}>
               Test catalogue & prices
             </Button>
             <ExportExcel
-              headers={['Request', 'Patient', 'From', 'Test', 'Priority', 'Status']}
+              headers={['Request', 'Patient', 'From', 'Test', 'Priority', 'Notes', 'Status']}
               rows={exportRows}
               filename="lab-worklist.xlsx"
               sheetName="Lab"
@@ -326,37 +343,46 @@ export default function LabPortal() {
                 <Th>From</Th>
                 <Th>Test</Th>
                 <Th>Priority</Th>
+                <Th>Notes</Th>
                 <Th>Status</Th>
               </TableRow>
             </TableHead>
             <TableBody>
-              {worklist.map((o) => (
-                <TableRow
-                  key={o.id}
-                  className={selected?.id === o.id ? 'bg-primary/5' : 'cursor-pointer'}
-                  onClick={() => openOrder(o)}
-                >
-                  <Td>{o.request_no || o.id?.slice(0, 8)}</Td>
-                  <Td>
-                    <div>{o.patient?.full_name || '—'}</div>
-                    <div className="text-xs text-text-muted">{o.patient?.mrn || o.patient_id?.slice(0, 8)}</div>
-                  </Td>
-                  <Td>{o.source || '—'}</Td>
-                  <Td>{(o.items || []).map((i) => i.test?.name).filter(Boolean).join(', ') || '—'}</Td>
-                  <Td>
-                    <StatusChip
-                      status={o.priority === 'urgent' || o.priority === 'stat' ? 'urgent' : 'waiting'}
-                      label={o.priority}
-                    />
-                  </Td>
-                  <Td>
-                    <StatusChip status={mapStatusChip(o.status)} label={o.status} />
-                  </Td>
-                </TableRow>
-              ))}
-              {!worklist.length && (
+              {sortedWorklist.map((o) => {
+                const isStat = String(o.priority || '').toLowerCase() === 'stat';
+                const isUrgent = isStat || String(o.priority || '').toLowerCase() === 'urgent';
+                return (
+                  <TableRow
+                    key={o.id}
+                    className={selected?.id === o.id ? 'bg-primary/5' : 'cursor-pointer'}
+                    onClick={() => openOrder(o)}
+                  >
+                    <Td className={isStat ? 'font-bold' : ''}>{o.request_no || o.id?.slice(0, 8)}</Td>
+                    <Td>
+                      <div className={isStat ? 'font-bold' : ''}>{o.patient?.full_name || '—'}</div>
+                      <div className="text-xs text-text-muted">{o.patient?.mrn || o.patient_id?.slice(0, 8)}</div>
+                    </Td>
+                    <Td>{o.source || '—'}</Td>
+                    <Td>{(o.items || []).map((i) => i.test?.name).filter(Boolean).join(', ') || '—'}</Td>
+                    <Td>
+                      <StatusChip
+                        status={isUrgent ? 'urgent' : 'waiting'}
+                        label={isStat ? 'STAT' : o.priority || 'routine'}
+                        className={isStat ? '!font-bold ring-1 ring-[#A3162E]/50' : ''}
+                      />
+                    </Td>
+                    <Td className="max-w-[10rem] text-xs text-text-secondary" title={o.notes || ''}>
+                      {truncateNotes(o.notes)}
+                    </Td>
+                    <Td>
+                      <StatusChip status={mapStatusChip(o.status)} label={o.status} />
+                    </Td>
+                  </TableRow>
+                );
+              })}
+              {!sortedWorklist.length && (
                 <TableRow>
-                  <Td colSpan={6}>No lab requests in worklist.</Td>
+                  <Td colSpan={7}>No lab requests in worklist.</Td>
                 </TableRow>
               )}
             </TableBody>
@@ -371,7 +397,26 @@ export default function LabPortal() {
             <>
               <p className="text-sm">
                 <span className="font-semibold">{selected.request_no}</span> · {selected.status}
+                {String(selected.priority || '').toLowerCase() === 'stat' ||
+                String(selected.priority || '').toLowerCase() === 'urgent' ? (
+                  <>
+                    {' '}
+                    <StatusChip
+                      status="urgent"
+                      label={String(selected.priority).toLowerCase() === 'stat' ? 'STAT' : selected.priority}
+                      className="!font-bold"
+                    />
+                  </>
+                ) : null}
               </p>
+              {selected.notes ? (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  <div className="text-xs font-semibold uppercase tracking-wide">Clinical notes</div>
+                  <p className="mt-1 whitespace-pre-wrap">{selected.notes}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-text-muted">No clinical notes on this request.</p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => advance('sample_collected')}>
                   Sample collected

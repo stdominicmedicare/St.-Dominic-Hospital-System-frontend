@@ -380,6 +380,10 @@ export default function BillingPortal() {
 
         <Card className="space-y-4 p-4 xl:col-span-2">
           <h2 className="text-lg font-semibold">Take payment</h2>
+          <p className="text-xs text-text-secondary">
+            Payment collection: Accounts role (billing portal). Pharmacy/Lab charges join the shared open
+            invoice; they do not take payment here.
+          </p>
           {!detail ? (
             <p className="text-sm text-text-secondary">Select an invoice.</p>
           ) : (
@@ -387,6 +391,17 @@ export default function BillingPortal() {
               <p className="text-sm">
                 <strong>{detail.invoice_no}</strong> · {detail.status}
               </p>
+              {['nhis', 'private'].includes(String(detail.insurance_scheme || '').toLowerCase()) ? (
+                <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary">
+                  <strong>Insured — route to claim</strong>
+                  <div className="mt-0.5 text-xs text-text-primary">
+                    Scheme: {String(detail.insurance_scheme).toUpperCase()}
+                    {detail.insurance_member_no
+                      ? ` · Member no. ${detail.insurance_member_no}`
+                      : ' · Member no. not on file'}
+                  </div>
+                </div>
+              ) : null}
               <ul className="space-y-1 text-sm">
                 {(detail.lines || []).map((l) => (
                   <li key={l.id} className="flex justify-between gap-2">
@@ -447,6 +462,11 @@ export default function BillingPortal() {
                     </Button>
                     <Button type="button" variant="secondary" disabled={busy} onClick={insurance}>
                       Insurance claim
+                      {detail.insurance_scheme
+                        ? ` (${String(detail.insurance_scheme).toUpperCase()}${
+                            detail.insurance_member_no ? ` · ${detail.insurance_member_no}` : ''
+                          })`
+                        : ''}
                     </Button>
                   </div>
                 </>

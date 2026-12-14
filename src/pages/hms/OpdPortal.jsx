@@ -24,6 +24,8 @@ import {
 import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { canOpdAction, getPortalAccess } from '../../permissions/hmsPermissions';
+import PatientSafetyBanner from '../../components/hms/PatientSafetyBanner';
+import IcuBedSummary from '../../components/hms/IcuBedSummary';
 
 const STEPS = [
   'Check-in',
@@ -403,6 +405,8 @@ export default function OpdPortal() {
         <KpiTile label="Average wait" value={kpis ? `${kpis.average_wait_min} min` : '—'} />
       </div>
 
+      <IcuBedSummary />
+
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="space-y-3 lg:col-span-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -462,6 +466,14 @@ export default function OpdPortal() {
                 Consultation · {selected.patient?.full_name || 'Patient'} · Token{' '}
                 {String(selected.token_no || 0).padStart(3, '0')}
               </h2>
+              <PatientSafetyBanner
+                allergies={selected.patient?.allergies}
+                weightKg={form.weight || selected.patient?.weight_kg}
+                pregnancyStatus={
+                  selected.patient?.pregnancy_status || selected.patient?.pregnancy
+                }
+                keyLabs={selected.patient?.key_labs}
+              />
               {!canEdit ? (
                 <p className="text-sm text-text-secondary">Your role can view the queue but cannot edit OPD.</p>
               ) : null}
@@ -600,6 +612,14 @@ export default function OpdPortal() {
                   <Button type="button" variant="secondary" disabled={busy} onClick={orderLab}>
                     Order lab
                   </Button>
+                  <PatientSafetyBanner
+                    allergies={selected.patient?.allergies}
+                    weightKg={form.weight || selected.patient?.weight_kg}
+                    pregnancyStatus={
+                      selected.patient?.pregnancy_status || selected.patient?.pregnancy
+                    }
+                    keyLabs={selected.patient?.key_labs}
+                  />
                   <Input
                     placeholder="Prescribe (medication text)"
                     value={rxText}

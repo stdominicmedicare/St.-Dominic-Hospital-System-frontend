@@ -38,6 +38,13 @@ export default function Login() {
       return;
     }
 
+    // Admin / flagged users must complete TOTP before HMS when MFA required and not aal2
+    if (profile.mfa_required && profile.mfa_ok === false) {
+      setPendingRedirect(false);
+      navigate('/mfa', { replace: true });
+      return;
+    }
+
     const path = ROLE_ROUTES[profile.role] || redirect;
     setPendingRedirect(false);
     navigate(path, { replace: true });

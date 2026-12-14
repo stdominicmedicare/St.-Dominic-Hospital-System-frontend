@@ -328,8 +328,10 @@ export default function SecurityPortal() {
               <div className="flex justify-between gap-3 py-2.5">
                 <span>2-step verification</span>
                 <strong className="max-w-[180px] text-right text-xs">
-                  Required for Administrator
-                  {policy?.mfa_provider === 'configured' ? '' : ' · provider TODO'}
+                  {policy?.mfa_provider_label ||
+                    (policy?.mfa_provider === 'configured' || policy?.mfa_provider === 'configured_soft'
+                      ? 'Supabase TOTP · required for Administrator'
+                      : 'Required for Administrator · enable ENABLE_SUPABASE_MFA')}
                 </strong>
               </div>
               <div className="flex justify-between gap-3 py-2.5">

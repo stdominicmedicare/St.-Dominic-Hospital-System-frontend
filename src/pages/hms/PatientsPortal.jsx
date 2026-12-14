@@ -2,6 +2,7 @@
  * Screen 13 — Patient registration & records (Phase 1).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import KpiTile from '../../components/common/KpiTile';
 import StatusChip from '../../components/common/StatusChip';
@@ -24,6 +25,29 @@ import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess, canExportReports } from '../../permissions/hmsPermissions';
 import { printPatientCard } from '../../utils/patientCard';
 import { supabase } from '../../services/supabase';
+
+/** Exact MRN / phone / NHIS-style lookup — open chart without second-ID confirm. */
+function isExactIdentifierQuery(query) {
+  const q = String(query || '').trim();
+  if (!q) return false;
+  const digits = q.replace(/\D/g, '');
+  // Clear phone (7+ digits, few letters)
+  if (digits.length >= 7 && !/[a-zA-Z]{2,}/.test(q)) return true;
+  // MRN-like: starts with letters+digits pattern or pure digits short code
+  if (/^[A-Za-z]{1,4}[-/]?\d{3,}$/.test(q) || /^\d{4,}$/.test(q)) return true;
+  // NHIS member no often alphanumeric without spaces looking like ID
+  if (/^[A-Za-z0-9-]{6,}$/.test(q) && !/\s/.test(q) && /\d/.test(q) && !/[a-zA-Z]{4,}/.test(q.replace(/\d/g, ''))) {
+    return true;
+  }
+  return false;
+}
+
+function isNameLikeSearch(query) {
+  const q = String(query || '').trim();
+  if (!q) return false;
+  if (isExactIdentifierQuery(q)) return false;
+  return /[a-zA-Z]/.test(q);
+}
 
 const EMPTY_FORM = {
   first_name: '',
@@ -70,6 +94,12 @@ export default function PatientsPortal() {
   const [busy, setBusy] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeForm, setMergeForm] = useState({ survivor_id: '', duplicate_id: '', reason: '' });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingPatient, setPendingPatient] = useState(null);
+  const [confirmMrn, setConfirmMrn] = useState('');
+  const [confirmDob, setConfirmDob] = useState('');
+  const [confirmPhone, setConfirmPhone] = useState('');
+  const [linkedFamily, setLinkedFamily] = useState(null);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -96,16 +126,55 @@ export default function PatientsPortal() {
     return () => clearTimeout(t);
   }, [toast.show]);
 
-  const openPatient = async (p) => {
+  const loadPatientChart = async (p) => {
     setSelected(p);
     setTimeline([]);
+    setLinkedFamily(null);
     try {
-      const pack = await apiGet(`/api/hms/patients/${p.id}/timeline`);
+      const [pack, family] = await Promise.all([
+        apiGet(`/api/hms/patients/${p.id}/timeline`),
+        apiGet(`/api/hms/patients/${p.id}/linked-family`).catch(() => null),
+      ]);
       setSelected(pack.patient || p);
       setTimeline(pack.events || []);
+      setLinkedFamily(family);
     } catch (err) {
       notify(err.message, 'error');
     }
+  };
+
+  const openPatient = async (p) => {
+    if (isNameLikeSearch(q)) {
+      setPendingPatient(p);
+      setConfirmMrn('');
+      setConfirmDob(p.date_of_birth || '');
+      setConfirmPhone(p.phone || '');
+      setConfirmOpen(true);
+      return;
+    }
+    await loadPatientChart(p);
+  };
+
+  const confirmSecondId = async () => {
+    if (!pendingPatient) return;
+    const mrnOk =
+      confirmMrn.trim() &&
+      String(pendingPatient.mrn || '').toLowerCase() === confirmMrn.trim().toLowerCase();
+    const dobOk =
+      confirmDob &&
+      String(pendingPatient.date_of_birth || '').slice(0, 10) === String(confirmDob).slice(0, 10);
+    const phoneDigits = (s) => String(s || '').replace(/\D/g, '');
+    const phoneOk =
+      phoneDigits(confirmPhone).length >= 7 &&
+      phoneDigits(confirmPhone) === phoneDigits(pendingPatient.phone);
+    if (!mrnOk && !(dobOk && phoneOk)) {
+      notify('Confirm MRN, or both DOB and phone, to match this patient', 'error');
+      return;
+    }
+    setConfirmOpen(false);
+    const p = pendingPatient;
+    setPendingPatient(null);
+    await loadPatientChart(p);
   };
 
   const checkDupes = async () => {
@@ -274,7 +343,7 @@ export default function PatientsPortal() {
           <div className="flex flex-wrap gap-2">
             <Input
               className="min-w-[12rem] flex-1"
-              placeholder="Find patient (name, MRN, phone)"
+              placeholder="Search MRN, phone, NHIS, or name (card scan N/A)"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -287,8 +356,9 @@ export default function PatientsPortal() {
               <TableRow>
                 <Th>Patient ID</Th>
                 <Th>Name</Th>
-                <Th>Sex/Age</Th>
+                <Th>DOB / Sex / Age</Th>
                 <Th>Phone</Th>
+                <Th>Mother</Th>
                 <Th>Insurance</Th>
               </TableRow>
             </TableHead>
@@ -301,14 +371,18 @@ export default function PatientsPortal() {
                 >
                   <Td className="font-mono text-xs">{p.mrn || '—'}</Td>
                   <Td>{p.full_name}</Td>
-                  <Td>{sexAge(p)}</Td>
+                  <Td>
+                    <div className="text-xs">{p.date_of_birth || '—'}</div>
+                    <div>{sexAge(p)}</div>
+                  </Td>
                   <Td>{p.phone || '—'}</Td>
+                  <Td className="text-xs">{p.mother_name || p.mother?.full_name || '—'}</Td>
                   <Td>{p.insurance_scheme || 'none'}</Td>
                 </TableRow>
               ))}
               {!patients.length ? (
                 <TableRow>
-                  <Td colSpan={5} className="text-text-muted">
+                  <Td colSpan={6} className="text-text-muted">
                     No patients found
                   </Td>
                 </TableRow>
@@ -383,6 +457,52 @@ export default function PatientsPortal() {
                   alt=""
                   className="h-16 w-16 rounded-lg border border-border object-cover"
                 />
+              ) : null}
+              {/* TODO(Phase 6): patient-portal family accounts / parent login linking */}
+              {linkedFamily &&
+              ((linkedFamily.children || []).length > 0 || (linkedFamily.mothers || []).length > 0) ? (
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3 text-sm">
+                  <h3 className="mb-2 text-sm font-semibold text-text-primary">Linked family</h3>
+                  {(linkedFamily.mothers || []).length > 0 ? (
+                    <div className="mb-2">
+                      <p className="text-xs font-medium text-text-secondary">Mother</p>
+                      <ul className="mt-1 space-y-1">
+                        {(linkedFamily.mothers || []).map((m) => (
+                          <li key={m.patient_id || m.newborn_id}>
+                            {m.patient?.full_name || '—'} · {m.patient?.mrn || 'no MRN'}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {(linkedFamily.children || []).length > 0 ? (
+                    <div>
+                      <p className="text-xs font-medium text-text-secondary">Children</p>
+                      <ul className="mt-1 space-y-2">
+                        {(linkedFamily.children || []).map((c) => (
+                          <li
+                            key={c.patient_id || c.newborn_id}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span>
+                              {c.patient?.full_name || '—'} · {c.patient?.mrn || 'no MRN'}
+                            </span>
+                            {c.patient_id ? (
+                              <Link
+                                to={`/hms/immunization?patient=${encodeURIComponent(c.patient_id)}`}
+                                className="text-primary underline"
+                              >
+                                Open immunization
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-text-muted">MRN only — no linked patient id</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
               <p className="text-xs text-text-muted">
                 Timeline from every portal. HIV entries are hidden unless your role may see them.
@@ -541,6 +661,54 @@ export default function PatientsPortal() {
           <Button type="button" disabled={busy} onClick={doMerge}>
             Merge (keeps history, audited)
           </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={confirmOpen}
+        onClose={() => {
+          setConfirmOpen(false);
+          setPendingPatient(null);
+        }}
+        title="Confirm second identifier"
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-text-secondary">
+            Name search is ambiguous. Confirm MRN <strong>or</strong> DOB + phone before opening{' '}
+            <strong>{pendingPatient?.full_name}</strong>.
+          </p>
+          <Input
+            placeholder="MRN"
+            value={confirmMrn}
+            onChange={(e) => setConfirmMrn(e.target.value)}
+          />
+          <p className="text-xs text-text-muted">— or —</p>
+          <Input
+            type="date"
+            label="Date of birth"
+            value={confirmDob}
+            onChange={(e) => setConfirmDob(e.target.value)}
+          />
+          <Input
+            placeholder="Phone"
+            value={confirmPhone}
+            onChange={(e) => setConfirmPhone(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={confirmSecondId}>
+              Open chart
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setConfirmOpen(false);
+                setPendingPatient(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
         </div>
       </Modal>
 

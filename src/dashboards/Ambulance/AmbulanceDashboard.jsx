@@ -3,7 +3,7 @@
  * GPS tracking (Start Trip → broadcast every 5s), map, and Complete.
  */
 import { useState, useEffect } from 'react';
-import { Card, Button, Badge, Input, Select, Modal } from '../../components/common';
+import { Card, Button, Badge, Input, Modal } from '../../components/common';
 import {
   useAmbulanceDashboard,
   useUpdateAmbulanceStatus,
@@ -21,14 +21,66 @@ import { apiPost } from '../../services/api';
 import AmbulanceTrackingMap from '../../features/ambulance/components/AmbulanceTrackingMap';
 import DriverFleetMap from '../../features/ambulance/components/DriverFleetMap';
 import TripStatusControls from '../../features/ambulance/components/TripStatusControls';
+import IcuBedSummary from '../../components/hms/IcuBedSummary';
 import { Check, Clock, MapPin, Building2, FileText, AlertCircle } from 'lucide-react';
 
-const STATUS_OPTIONS = [
-  { value: 'Available', label: 'Available' },
-  { value: 'On Duty', label: 'On Duty' },
-  { value: 'Maintenance', label: 'Maintenance' },
-  { value: 'Offline', label: 'Offline' },
+/** REQ-124 — one-tap driver status vocabulary (canonical API values). */
+const DRIVER_STATUS_OPTIONS = [
+  { value: 'available', label: 'Available' },
+  { value: 'en_route', label: 'En route' },
+  { value: 'at_scene', label: 'At scene' },
+  { value: 'transporting', label: 'Transporting' },
+  { value: 'at_hospital', label: 'At hospital' },
+  { value: 'off_duty', label: 'Off duty' },
 ];
+
+function toCanonicalDriverStatus(raw) {
+  const s = String(raw || '').trim();
+  const map = {
+    Available: 'available',
+    available: 'available',
+    'On Duty': 'en_route',
+    'en route': 'en_route',
+    en_route: 'en_route',
+    'at scene': 'at_scene',
+    at_scene: 'at_scene',
+    transporting: 'transporting',
+    'at hospital': 'at_hospital',
+    at_hospital: 'at_hospital',
+    Offline: 'off_duty',
+    'off duty': 'off_duty',
+    off_duty: 'off_duty',
+    Maintenance: 'off_duty',
+  };
+  return map[s] || s.toLowerCase().replace(/\s+/g, '_');
+}
+
+function JobCardDetails({ req }) {
+  if (!req) return null;
+  const landmark = req.pickup_landmark;
+  const phone = req.contact_phone;
+  const condition = req.patient_condition;
+  if (!landmark && !phone && !condition) return null;
+  return (
+    <div className="mt-1 space-y-0.5 text-sm text-text-secondary">
+      {landmark ? (
+        <p>
+          <strong>Landmark:</strong> {landmark}
+        </p>
+      ) : null}
+      {phone ? (
+        <p>
+          <strong>Contact:</strong> {phone}
+        </p>
+      ) : null}
+      {condition ? (
+        <p>
+          <strong>Condition:</strong> {condition}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function formatTimeAgo(iso) {
   if (!iso) return '–';
@@ -96,6 +148,8 @@ export default function AmbulanceDashboard() {
   const avgResponseMins = stats.avgResponseMins ?? 0;
   const distanceKm = stats.distanceKm ?? 0;
   const displayStatus = ambulance?.status || stats.status || 'Available';
+  const canonicalStatus = toCanonicalDriverStatus(displayStatus);
+  const noneFree = Boolean(data?.none_free || data?.stats?.none_free);
   const tripRequests = data?.tripRequests || [];
   const tripHistory = data?.tripHistory || [];
   const activeTrip = tripRequests.find(
@@ -239,6 +293,17 @@ export default function AmbulanceDashboard() {
 
   return (
     <div className="space-y-6">
+      {noneFree ? (
+        <div
+          className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950"
+          role="status"
+        >
+          No ambulance is free right now
+        </div>
+      ) : null}
+
+      <IcuBedSummary />
+
       {/* Live Fleet Map - always visible */}
       <section>
         <h2 className="mb-2 text-lg font-bold text-text-primary">Fleet Map</h2>
@@ -253,16 +318,27 @@ export default function AmbulanceDashboard() {
             <p className="text-sm text-warning">No ambulance assigned. Contact admin to get a vehicle assigned.</p>
           )}
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-text-secondary">Current Status</label>
-            <Select
-              options={[{ value: '', label: 'Select status' }, ...STATUS_OPTIONS]}
-              value={displayStatus}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              disabled={!ambulance}
-            />
+        <div>
+          <label className="mb-2 block text-sm font-medium text-text-secondary">Current Status</label>
+          <div className="flex flex-wrap gap-2">
+            {DRIVER_STATUS_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={!ambulance || updateStatus.isPending}
+                className={`min-h-[44px] rounded-lg border px-3 text-sm font-semibold transition-colors disabled:opacity-50 ${
+                  canonicalStatus === opt.value
+                    ? 'border-primary bg-primary text-white'
+                    : 'border-border bg-surface text-text-primary hover:bg-surface-muted'
+                }`}
+                onClick={() => handleStatusChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium text-text-secondary">Current Location</label>
             <Input
@@ -360,6 +436,7 @@ export default function AmbulanceDashboard() {
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-text-primary">Patient: {req.patient?.full_name || 'Emergency Call'}</p>
                       <p className="text-sm text-text-secondary">Pickup: {req.from_address}</p>
+                      <JobCardDetails req={req} />
                       <p className="text-sm text-text-muted">Priority: {req.priority}</p>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
@@ -413,6 +490,7 @@ export default function AmbulanceDashboard() {
                         <MapPin className="h-4 w-4 shrink-0 text-error" />
                         From: {req.from_address}
                       </p>
+                      <JobCardDetails req={req} />
                       <p className="flex items-center gap-2">
                         <Building2 className="h-4 w-4 shrink-0 text-text-muted" />
                         To: {req.to_address}

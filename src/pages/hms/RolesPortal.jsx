@@ -193,6 +193,18 @@ export default function RolesPortal() {
         <KpiTile label="Suspended / locked" value={kpis?.suspended_or_locked ?? '—'} />
       </div>
 
+      <Card hover={false} className="space-y-2 border-l-4 border-primary p-4 text-sm text-text-secondary">
+        <p className="font-semibold text-text-primary">Laboratory &amp; Pharmacy access</p>
+        <p>
+          Laboratory and Pharmacy roles already have full portal rights for their modules. Lab result
+          verify/approve uses the existing <code className="text-xs">can_verify_lab</code> flag (same
+          pattern as other approval extras — not a separate RBAC product).
+        </p>
+        <p className="text-xs text-text-muted">
+          Coordinator vs staff approval matrix beyond verify is deferred to Phase 5.
+        </p>
+      </Card>
+
       <Card className="overflow-hidden p-4 md:p-5">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold text-text-primary">Permission matrix</h2>

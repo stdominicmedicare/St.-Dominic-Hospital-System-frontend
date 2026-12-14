@@ -13,6 +13,7 @@ import {
   useRequestAmbulanceTransfer,
 } from '../../hooks/useIcuApi';
 import IcuPageNav from './IcuPageNav';
+import IcuHandoverModal from '../../components/hms/IcuHandoverModal';
 import { AlertTriangle, ArrowRightLeft, Ambulance } from 'lucide-react';
 
 const CONDITION_OPTIONS = [
@@ -43,6 +44,7 @@ export default function PatientMonitoring() {
   const [ambulanceModal, setAmbulanceModal] = useState(null);
   const [emergencyAlertOpen, setEmergencyAlertOpen] = useState(false);
   const [emergencyNotes, setEmergencyNotes] = useState('');
+  const [handoverModal, setHandoverModal] = useState(null);
 
   const { data: dashboardData } = useIcuDashboard();
   const { data: activePatients = [], isLoading } = useIcuActivePatients();
@@ -81,17 +83,16 @@ export default function PatientMonitoring() {
 
   const handleDischarge = () => {
     if (!dischargeModal) return;
-    discharge.mutate(
-      {
-        admissionRecordId: dischargeModal.id,
-        discharge_reason: dischargeModal.discharge_reason,
-        final_status: dischargeModal.final_status,
-      },
-      {
-        onSuccess: () => setDischargeModal(null),
-        onError: (e) => alert(e?.message || 'Failed'),
-      }
-    );
+    setHandoverModal({
+      eventType: dischargeModal.discharge_reason === 'Transfer to ward' ? 'step_down' : 'discharge',
+      title:
+        dischargeModal.discharge_reason === 'Transfer to ward'
+          ? 'Handover · transfer to ward'
+          : 'Handover · discharge',
+      admissionRecordId: dischargeModal.id,
+      patientId: selectedPatient?.patient_id,
+      action: 'discharge',
+    });
   };
 
   const handleSendEmergencyAlert = () => {
@@ -113,13 +114,52 @@ export default function PatientMonitoring() {
 
   const handleTransferBed = () => {
     if (!transferBedModal?.admissionRecordId || !transferBedModal?.new_bed_id) return;
-    transferBed.mutate(
-      { admissionRecordId: String(transferBedModal.admissionRecordId), new_bed_id: transferBedModal.new_bed_id },
-      {
-        onSuccess: () => setTransferBedModal(null),
-        onError: (e) => alert(e?.message || 'Failed'),
-      }
-    );
+    setHandoverModal({
+      eventType: 'transfer',
+      title: 'Handover · bed transfer',
+      admissionRecordId: String(transferBedModal.admissionRecordId),
+      patientId: selectedPatient?.patient_id,
+      action: 'transfer_bed',
+      new_bed_id: transferBedModal.new_bed_id,
+    });
+  };
+
+  const runHandoverAction = async (handover) => {
+    if (!handoverModal) return;
+    if (handoverModal.action === 'discharge') {
+      discharge.mutate(
+        {
+          admissionRecordId: dischargeModal.id,
+          discharge_reason: dischargeModal.discharge_reason,
+          final_status: dischargeModal.final_status,
+          handover,
+        },
+        {
+          onSuccess: () => {
+            setDischargeModal(null);
+            setHandoverModal(null);
+          },
+          onError: (e) => alert(e?.message || 'Failed'),
+        }
+      );
+      return;
+    }
+    if (handoverModal.action === 'transfer_bed') {
+      transferBed.mutate(
+        {
+          admissionRecordId: String(handoverModal.admissionRecordId),
+          new_bed_id: handoverModal.new_bed_id,
+          handover,
+        },
+        {
+          onSuccess: () => {
+            setTransferBedModal(null);
+            setHandoverModal(null);
+          },
+          onError: (e) => alert(e?.message || 'Failed'),
+        }
+      );
+    }
   };
 
   const handleRequestAmbulance = () => {
@@ -363,6 +403,17 @@ export default function PatientMonitoring() {
           </div>
         </Modal>
       )}
+
+      <IcuHandoverModal
+        open={!!handoverModal}
+        onClose={() => setHandoverModal(null)}
+        title={handoverModal?.title || 'Handover checklist'}
+        eventType={handoverModal?.eventType || 'discharge'}
+        admissionRecordId={handoverModal?.admissionRecordId}
+        patientId={handoverModal?.patientId}
+        onConfirm={runHandoverAction}
+        busy={discharge.isPending || transferBed.isPending}
+      />
     </div>
   );
 }
