@@ -25,6 +25,7 @@ import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
 import { canAccessHiv, displayHivStatus } from '../../utils/hivPrivacy';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 const STEPS = ['REG', 'ANC 1', 'ANC 2–5', 'ANC 6–8', '→ Maternity'];
 
@@ -436,7 +437,7 @@ export default function AncPortal() {
                   <Td>
                     <div className="font-medium">{r.patient?.full_name || '—'}</div>
                     <div className="text-xs text-text-muted">
-                      {[r.patient?.mrn, r.anc_no].filter(Boolean).join(' · ') || r.anc_no || '—'}
+                      {formatPatientSecondary(r.patient, [r.anc_no])}
                     </div>
                   </Td>
                   <Td>
@@ -799,7 +800,7 @@ export default function AncPortal() {
                 <Td>
                   <div>{d.patient?.full_name}</div>
                   <div className="text-xs text-text-muted">
-                    {[d.patient?.mrn, d.anc_no].filter(Boolean).join(' · ')}
+                    {formatPatientSecondary(d.patient, [d.anc_no])}
                   </div>
                 </Td>
                 <Td>{d.missed_date}</Td>

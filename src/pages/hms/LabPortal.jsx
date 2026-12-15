@@ -25,6 +25,7 @@ import { useAuthContext } from '../../auth/AuthContext';
 import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
 import SentReceivedPanel from '../../components/hms/SentReceivedPanel';
 import { canAccessHiv, neutralLabTestLabel } from '../../utils/hivPrivacy';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 const STEPS = [
   'Requested',
@@ -544,7 +545,11 @@ export default function LabPortal() {
                     <Td className={isStat ? 'font-bold' : ''}>{o.request_no || o.id?.slice(0, 8)}</Td>
                     <Td>
                       <div className={isStat ? 'font-bold' : ''}>{o.patient?.full_name || '—'}</div>
-                      <div className="text-xs text-text-muted">{o.patient?.mrn || o.patient_id?.slice(0, 8)}</div>
+                      <div className="text-xs text-text-muted">
+                        {o.patient
+                          ? formatPatientSecondary(o.patient)
+                          : o.patient_id?.slice(0, 8) || '—'}
+                      </div>
                     </Td>
                     <Td>{o.source || '—'}</Td>
                     <Td>{(o.items || []).map((i) => testLabel(i.test)).filter(Boolean).join(', ') || '—'}</Td>

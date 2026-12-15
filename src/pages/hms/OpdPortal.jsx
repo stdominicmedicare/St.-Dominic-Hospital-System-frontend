@@ -28,6 +28,7 @@ import PatientSafetyBanner from '../../components/hms/PatientSafetyBanner';
 import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
 import SentReceivedPanel from '../../components/hms/SentReceivedPanel';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 const STEPS = [
   'Check-in',
@@ -725,9 +726,10 @@ export default function OpdPortal() {
                   <Td>
                     <div>{row.patient?.full_name || '—'}</div>
                     <div className="text-xs text-text-muted">
-                      {[row.patient?.mrn, row.patient?.anc_no || row.anc_no, row.patient?.art_no || row.art_no]
-                        .filter(Boolean)
-                        .join(' · ') || '—'}
+                      {formatPatientSecondary(row.patient, [
+                        row.patient?.anc_no || row.anc_no,
+                        row.patient?.art_no || row.art_no,
+                      ])}
                     </div>
                   </Td>
                   <Td>{row.chief_complaint || '—'}</Td>

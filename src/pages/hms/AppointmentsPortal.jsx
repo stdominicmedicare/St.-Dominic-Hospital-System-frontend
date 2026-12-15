@@ -25,6 +25,7 @@ import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
 import { appointmentClinicLabel, canAccessHiv } from '../../utils/hivPrivacy';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 const STEPS = ['Booked', 'Reminded', 'Arrived', 'Seen', 'Missed → follow-up'];
 
@@ -619,12 +620,9 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus, h
             <Td>
               <div>{r.patient?.full_name || '—'}</div>
               <div className="text-xs text-text-muted">
-                {[
-                  r.patient?.mrn,
+                {formatPatientSecondary(r.patient, [
                   r.clinic === 'hiv' && !hivOk ? null : r.patient?.phone || r.reminder_phone,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                ])}
               </div>
               {r.call_outcome ? (
                 <div className="text-xs text-text-secondary">Call: {r.call_outcome}</div>

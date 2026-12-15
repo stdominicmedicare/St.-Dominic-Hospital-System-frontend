@@ -20,12 +20,13 @@ import {
   Toast,
   Modal,
 } from '../../components/common';
-import { apiGet, apiPost } from '../../services/api';
+import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getFlags, getPortalAccess } from '../../permissions/hmsPermissions';
 import IcuBedSummary from '../../components/hms/IcuBedSummary';
 import PartographChart from '../../components/hms/PartographChart';
 import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 /** Default matches backend PARTOGRAPH_FHR_INTERVAL_MIN */
 const FHR_INTERVAL_MIN = 30;
@@ -118,6 +119,9 @@ export default function MaternityPortal() {
     weight_kg: '',
     apgar_1: '',
     apgar_5: '',
+    first_name: '',
+    last_name: '',
+    twin_index: '',
     bcg_given: true,
     opv0_given: true,
     vitamin_k_given: true,
@@ -126,6 +130,8 @@ export default function MaternityPortal() {
     kangaroo_care: false,
   });
   const [lastDeliveryReadback, setLastDeliveryReadback] = useState(null);
+  const [nameBaby, setNameBaby] = useState(null); // { id, mrn, first_name, last_name, twin_index }
+  const [nameForm, setNameForm] = useState({ first_name: '', last_name: '' });
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -286,6 +292,9 @@ export default function MaternityPortal() {
           weight_kg: del.weight_kg ? Number(del.weight_kg) : null,
           apgar_1: del.apgar_1 ? Number(del.apgar_1) : null,
           apgar_5: del.apgar_5 ? Number(del.apgar_5) : null,
+          first_name: del.first_name || undefined,
+          last_name: del.last_name || undefined,
+          twin_index: del.twin_index ? Number(del.twin_index) : null,
           bcg_given: del.bcg_given,
           opv0_given: del.opv0_given,
           vitamin_k_given: del.vitamin_k_given,
@@ -294,17 +303,62 @@ export default function MaternityPortal() {
           kangaroo_care: del.kangaroo_care,
         },
       });
-      const mrn = res.baby_patient?.mrn || res.baby_patient?.id?.slice(0, 8);
+      const baby = res.baby_patient;
+      const mrn = baby?.mrn || baby?.id?.slice(0, 8);
       setLastDeliveryReadback({
         delivery: res.delivery,
         newborn: res.newborn,
         baby_mrn: mrn,
+        baby_name: baby?.full_name,
       });
       notify(`Delivery saved · baby MRN ${mrn} · PNC + vaccines created`);
       setDualIdOpen(false);
       setShowDelivery(false);
       setSelected(null);
+      // REQ-90: naming step keeps same CH/MRN / immunization card patient_id
+      if (baby?.id && del.outcome === 'live_birth') {
+        setNameBaby({
+          id: baby.id,
+          mrn: baby.mrn,
+          first_name: baby.first_name || '',
+          last_name: baby.last_name || '',
+          twin_index: res.newborn?.twin_index ?? null,
+        });
+        setNameForm({
+          first_name: baby.first_name || '',
+          last_name: baby.last_name || '',
+        });
+      }
       await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveBabyName = async () => {
+    if (!nameBaby?.id) return;
+    if (!nameForm.first_name?.trim() && !nameForm.last_name?.trim()) {
+      return notify('Enter at least a first or last name', 'error');
+    }
+    setBusy(true);
+    try {
+      const updated = await apiPatch(`/api/hms/patients/${nameBaby.id}`, {
+        first_name: nameForm.first_name.trim() || null,
+        last_name: nameForm.last_name.trim() || null,
+      });
+      setLastDeliveryReadback((prev) =>
+        prev
+          ? {
+              ...prev,
+              baby_name: updated.full_name,
+              baby_mrn: updated.mrn || prev.baby_mrn,
+            }
+          : prev
+      );
+      notify(`Baby named ${updated.full_name} · MRN ${updated.mrn || nameBaby.mrn} unchanged`);
+      setNameBaby(null);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -467,7 +521,7 @@ export default function MaternityPortal() {
                 <div className="mt-2 text-sm text-text-secondary">
                   <div>{b.patient?.full_name}</div>
                   <div className="text-xs text-text-muted">
-                    {[b.patient?.mrn, b.pregnancy?.anc_no].filter(Boolean).join(' · ') || '—'}
+                    {formatPatientSecondary(b.patient, [b.pregnancy?.anc_no])}
                   </div>
                   <div>
                     {b.ga_weeks != null ? `${b.ga_weeks}w` : '—'} · Cervix {b.cervix_cm ?? '—'} cm · FHR {b.fhr ?? '—'}
@@ -745,10 +799,36 @@ export default function MaternityPortal() {
                 { value: 'male', label: 'Male' },
               ]}
             />
+            <Select
+              label="Twin"
+              value={del.twin_index}
+              onChange={(e) => setDel({ ...del, twin_index: e.target.value })}
+              options={[
+                { value: '', label: 'Singleton (not a twin)' },
+                { value: '1', label: 'Twin 1' },
+                { value: '2', label: 'Twin 2' },
+              ]}
+            />
+            <Input
+              label="Baby first name (optional)"
+              value={del.first_name}
+              onChange={(e) => setDel({ ...del, first_name: e.target.value })}
+              placeholder={del.twin_index ? `Twin ${del.twin_index}` : 'Baby'}
+            />
+            <Input
+              label="Baby last name (optional)"
+              value={del.last_name}
+              onChange={(e) => setDel({ ...del, last_name: e.target.value })}
+              placeholder="of mother’s surname"
+            />
             <Input label="Weight kg" value={del.weight_kg} onChange={(e) => setDel({ ...del, weight_kg: e.target.value })} />
             <Input label="APGAR 1" value={del.apgar_1} onChange={(e) => setDel({ ...del, apgar_1: e.target.value })} />
             <Input label="APGAR 5" value={del.apgar_5} onChange={(e) => setDel({ ...del, apgar_5: e.target.value })} />
           </div>
+          <p className="text-xs text-text-muted">
+            Leave names blank for “Baby of …” / “Twin 1 of …”. After save you can rename while keeping the
+            same CH / MRN and immunization card.
+          </p>
           <div className="space-y-2 rounded-md border border-border p-3">
             <p className="text-xs font-semibold uppercase text-text-muted">Essential newborn care</p>
             <div className="flex flex-wrap gap-3 text-sm">
@@ -777,11 +857,46 @@ export default function MaternityPortal() {
         </div>
       </Modal>
 
+      <Modal
+        open={Boolean(nameBaby)}
+        onClose={() => setNameBaby(null)}
+        title="Name baby (keep CH / MRN)"
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-text-secondary">
+            Patient ID <span className="font-mono font-medium">{nameBaby?.mrn || '—'}</span> stays the
+            same. Immunization card remains linked.
+            {nameBaby?.twin_index ? ` · Twin ${nameBaby.twin_index}` : ''}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              label="First name"
+              value={nameForm.first_name}
+              onChange={(e) => setNameForm((f) => ({ ...f, first_name: e.target.value }))}
+            />
+            <Input
+              label="Last name"
+              value={nameForm.last_name}
+              onChange={(e) => setNameForm((f) => ({ ...f, last_name: e.target.value }))}
+            />
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setNameBaby(null)}>
+              Keep placeholder name
+            </Button>
+            <Button type="button" disabled={busy} onClick={saveBabyName}>
+              Save proper name
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {lastDeliveryReadback ? (
         <Card title="Last delivery read-back">
           <div className="space-y-1 text-sm text-text-secondary">
             <p>
-              Baby MRN {lastDeliveryReadback.baby_mrn || '—'} · mode{' '}
+              Baby {lastDeliveryReadback.baby_name || '—'} · MRN{' '}
+              {lastDeliveryReadback.baby_mrn || '—'} · mode{' '}
               {lastDeliveryReadback.delivery?.mode || '—'}
             </p>
             <p>

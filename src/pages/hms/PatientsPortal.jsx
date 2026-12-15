@@ -24,6 +24,7 @@ import { apiGet, apiPost, apiPatch, apiDownload } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess, canExportReports } from '../../permissions/hmsPermissions';
 import { printPatientCard } from '../../utils/patientCard';
+import { formatDobAge, formatKnownAs } from '../../utils/patientDisplay';
 import { supabase } from '../../services/supabase';
 
 /** Exact MRN / phone / NHIS-style lookup — open chart without second-ID confirm. */
@@ -53,6 +54,7 @@ const EMPTY_FORM = {
   first_name: '',
   middle_name: '',
   last_name: '',
+  known_as: '',
   sex: 'female',
   date_of_birth: '',
   dob_estimated: false,
@@ -102,6 +104,13 @@ export default function PatientsPortal() {
   const [confirmDob, setConfirmDob] = useState('');
   const [confirmPhone, setConfirmPhone] = useState('');
   const [linkedFamily, setLinkedFamily] = useState(null);
+  const [showEdit, setShowEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    first_name: '',
+    middle_name: '',
+    last_name: '',
+    known_as: '',
+  });
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -229,6 +238,41 @@ export default function PatientsPortal() {
       } else {
         notify(err.message, 'error');
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEditNames = () => {
+    if (!selected) return;
+    setEditForm({
+      first_name: selected.first_name || '',
+      middle_name: selected.middle_name || '',
+      last_name: selected.last_name || '',
+      known_as: selected.known_as || '',
+    });
+    setShowEdit(true);
+  };
+
+  const saveEditNames = async () => {
+    if (!selected?.id || !canEdit) return;
+    if (!editForm.first_name?.trim() && !editForm.last_name?.trim()) {
+      return notify('First or last name is required', 'error');
+    }
+    setBusy(true);
+    try {
+      const updated = await apiPatch(`/api/hms/patients/${selected.id}`, {
+        first_name: editForm.first_name.trim() || null,
+        middle_name: editForm.middle_name.trim() || null,
+        last_name: editForm.last_name.trim() || null,
+        known_as: editForm.known_as.trim() || null,
+      });
+      setSelected(updated);
+      setShowEdit(false);
+      notify('Names updated');
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
     } finally {
       setBusy(false);
     }
@@ -383,9 +427,14 @@ export default function PatientsPortal() {
                   onClick={() => openPatient(p)}
                 >
                   <Td className="font-mono text-xs">{p.mrn || '—'}</Td>
-                  <Td>{p.full_name}</Td>
                   <Td>
-                    <div className="text-xs">{p.date_of_birth || '—'}</div>
+                    <div>{p.full_name}</div>
+                    {p.known_as ? (
+                      <div className="text-xs text-text-muted">known as {p.known_as}</div>
+                    ) : null}
+                  </Td>
+                  <Td>
+                    <div className="text-xs">{formatDobAge(p) || p.date_of_birth || '—'}</div>
                     <div>{sexAge(p)}</div>
                   </Td>
                   <Td>{p.phone || '—'}</Td>
@@ -426,11 +475,33 @@ export default function PatientsPortal() {
                   <h2 className="text-lg font-semibold text-text-primary">
                     Record · {selected.full_name} · {selected.mrn}
                   </h2>
+                  {formatKnownAs(selected) ? (
+                    <p className="text-sm text-text-secondary">{formatKnownAs(selected)}</p>
+                  ) : null}
                   <p className="text-sm text-text-secondary">
-                    Allergies: {selected.allergies || '—'} · Blood group {selected.blood_group || 'Unknown'}
+                    {formatDobAge(selected) || '—'} · Allergies: {selected.allergies || '—'} · Blood
+                    group {selected.blood_group || 'Unknown'}
                   </p>
+                  {Array.isArray(selected.name_history) && selected.name_history.length > 0 ? (
+                    <details className="mt-1 text-xs text-text-muted">
+                      <summary className="cursor-pointer">Name history</summary>
+                      <ul className="mt-1 list-disc pl-4">
+                        {[...selected.name_history].reverse().map((h, i) => (
+                          <li key={`${h.changed_at || i}-${h.full_name}`}>
+                            {h.full_name}
+                            {h.changed_at ? ` · ${String(h.changed_at).slice(0, 10)}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {canEdit ? (
+                    <Button type="button" variant="secondary" onClick={openEditNames}>
+                      Edit names
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="secondary"
@@ -573,6 +644,7 @@ export default function PatientsPortal() {
             ['first_name', 'First name *'],
             ['middle_name', 'Middle name'],
             ['last_name', 'Last name *'],
+            ['known_as', 'Known as / other names'],
             ['phone', 'Phone'],
             ['national_id', 'National ID'],
             ['insurance_member_no', 'Member no.'],
@@ -770,6 +842,37 @@ export default function PatientsPortal() {
               Cancel
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      <Modal open={showEdit} onClose={() => setShowEdit(false)} title="Edit names / known as">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[
+            ['first_name', 'First name'],
+            ['middle_name', 'Middle name'],
+            ['last_name', 'Last name'],
+            ['known_as', 'Known as / other names'],
+          ].map(([key, label]) => (
+            <label key={key} className="block text-sm">
+              <span className="mb-1 block text-text-secondary">{label}</span>
+              <Input
+                value={editForm[key]}
+                onChange={(e) => setEditForm((f) => ({ ...f, [key]: e.target.value }))}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          Changing first/middle/last appends the previous full name to name history. MRN / CH number is
+          unchanged.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setShowEdit(false)}>
+            Cancel
+          </Button>
+          <Button type="button" disabled={busy} onClick={saveEditNames}>
+            Save names
+          </Button>
         </div>
       </Modal>
 

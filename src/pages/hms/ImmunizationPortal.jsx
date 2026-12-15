@@ -23,6 +23,7 @@ import {
 import { apiGet, apiPost } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
+import { formatPatientSecondary } from '../../utils/patientDisplay';
 
 function chipFor(status) {
   if (status === 'given') return 'done';
@@ -245,7 +246,10 @@ export default function ImmunizationPortal() {
               <li key={d.id}>
                 <button type="button" className="w-full text-left hover:underline" onClick={() => openCard(d.patient_id)}>
                   <div className="font-medium">{d.patient?.full_name || d.patient_id}</div>
-                  <div className="text-xs text-text-muted">{d.patient?.mrn || '—'}</div>
+                  <div className="text-xs text-text-muted">{formatPatientSecondary(d.patient)}</div>
+                  <div className="text-xs text-text-muted">
+                    Mother: {d.mother_name || d.mother?.full_name || 'Mother not linked'}
+                  </div>
                   <div className="flex items-center gap-2 text-text-secondary">
                     {d.vaccine_code} · {d.due_date}
                     {listTab === 'overdue' ? (
@@ -281,6 +285,21 @@ export default function ImmunizationPortal() {
             </div>
           ) : (
             <>
+              <div className="mb-3 space-y-0.5 text-sm text-text-secondary">
+                <div className="text-xs text-text-muted">{formatPatientSecondary(card.patient)}</div>
+                <div>
+                  Mother:{' '}
+                  <span className="font-medium text-text-primary">
+                    {card.mother_name || card.mother?.full_name || 'Mother not linked'}
+                  </span>
+                  {card.mother?.mrn ? (
+                    <span className="text-xs text-text-muted"> · {card.mother.mrn}</span>
+                  ) : null}
+                  {card.twin_index ? (
+                    <span className="text-xs text-text-muted"> · Twin {card.twin_index}</span>
+                  ) : null}
+                </div>
+              </div>
               <Table>
                 <TableHead>
                   <TableRow>
