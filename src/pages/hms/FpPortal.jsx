@@ -66,6 +66,7 @@ export default function FpPortal() {
     counseling_notes: '',
     medicine_id: '',
     next_visit: '',
+    pregnancy_check: '',
   });
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
@@ -107,10 +108,16 @@ export default function FpPortal() {
       method_code: row.method_code || 'INJ',
       client_type: 'continuing',
       quantity: String(row.quantity || 1),
+      pregnancy_check: '',
     }));
   };
 
+  const isLateReturn = Boolean(selected && (selected.days_late > 0 || selected.chip === 'overdue'));
+
   const save = async () => {
+    if (isLateReturn && !form.pregnancy_check) {
+      return notify('Late return: record pregnancy check before saving', 'error');
+    }
     setBusy(true);
     try {
       const method = methods.find((m) => m.code === form.method_code);
@@ -127,6 +134,8 @@ export default function FpPortal() {
         counseling_notes: form.counseling_notes || null,
         medicine_id: form.medicine_id || method?.medicine_id || undefined,
         next_visit: form.next_visit || undefined,
+        pregnancy_check: form.pregnancy_check || null,
+        require_pregnancy_check: isLateReturn,
       });
       notify(
         res.appointment
@@ -277,6 +286,25 @@ export default function FpPortal() {
               </div>
               <Input label="Side effects" value={form.side_effects} onChange={(e) => setForm({ ...form, side_effects: e.target.value })} />
               <Input label="Counselling notes" value={form.counseling_notes} onChange={(e) => setForm({ ...form, counseling_notes: e.target.value })} />
+              {isLateReturn ? (
+                <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-950">
+                    Late return ({selected.days_late}d) — pregnancy check required
+                  </p>
+                  <Select
+                    label="Pregnancy check"
+                    value={form.pregnancy_check}
+                    onChange={(e) => setForm({ ...form, pregnancy_check: e.target.value })}
+                    options={[
+                      { value: '', label: 'Select…' },
+                      { value: 'not_pregnant', label: 'Not pregnant' },
+                      { value: 'yes_pregnant', label: 'Pregnant' },
+                      { value: 'refused', label: 'Refused test' },
+                      { value: 'na', label: 'N/A' },
+                    ]}
+                  />
+                </div>
+              ) : null}
               <Button type="button" disabled={busy || !form.patient_id} onClick={save}>
                 Save · deduct stock · book visit
               </Button>

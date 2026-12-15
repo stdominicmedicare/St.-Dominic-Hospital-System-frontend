@@ -413,6 +413,13 @@ export default function AppointmentsPortal() {
                 With: {selected.provider?.full_name || '—'}
                 <br />
                 Reason: {selected.reason || '—'}
+                {selected.ga_label || selected.ga_weeks != null ? (
+                  <>
+                    <br />
+                    Gestational age: {selected.ga_label || `${selected.ga_weeks} weeks`}
+                    {selected.edd ? ` · EDD ${selected.edd}` : ''}
+                  </>
+                ) : null}
               </p>
               {selected.hms_status === 'missed' && canEdit ? (
                 <div className="space-y-2 rounded border border-border p-2">
@@ -592,6 +599,7 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus, h
           <Th>Clinic</Th>
           <Th>With</Th>
           <Th>Reason</Th>
+          <Th>GA (live)</Th>
           <Th>Status</Th>
           {canEdit ? <Th>Actions</Th> : null}
         </TableRow>
@@ -625,6 +633,9 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus, h
             <Td>{r.clinic_label || appointmentClinicLabel(r.clinic)}</Td>
             <Td>{r.provider?.full_name || '—'}</Td>
             <Td>{r.reason || '—'}</Td>
+            <Td className="whitespace-nowrap text-xs text-text-secondary">
+              {r.ga_weeks != null ? `${r.ga_weeks}w` : r.ga_label || '—'}
+            </Td>
             <Td>
               <StatusChip status={chipFor(r.hms_status)} label={r.hms_status || 'booked'} />
             </Td>
@@ -647,7 +658,7 @@ function AppointmentTable({ rows, selected, onSelect, canEdit, busy, onStatus, h
         ))}
         {!rows.length ? (
           <TableRow>
-            <Td colSpan={canEdit ? 7 : 6} className="text-text-muted">
+            <Td colSpan={canEdit ? 8 : 7} className="text-text-muted">
               No appointments
             </Td>
           </TableRow>

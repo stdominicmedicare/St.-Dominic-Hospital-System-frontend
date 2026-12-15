@@ -18,6 +18,7 @@ import { useAmbulanceTracking } from '../../features/ambulance/hooks/useAmbulanc
 import { useNominatim } from '../../hooks/useNominatim';
 import { useOSRM } from '../../hooks/useOSRM';
 import { apiPost } from '../../services/api';
+import { ETADisplay } from '../../components/map';
 import AmbulanceTrackingMap from '../../features/ambulance/components/AmbulanceTrackingMap';
 import DriverFleetMap from '../../features/ambulance/components/DriverFleetMap';
 import TripStatusControls from '../../features/ambulance/components/TripStatusControls';
@@ -159,7 +160,9 @@ export default function AmbulanceDashboard() {
   const destination = destLat != null && destLng != null ? { lat: destLat, lng: destLng } : null;
   const driverPos = tracking.position ? { latitude: tracking.position.latitude, longitude: tracking.position.longitude, heading: tracking.position.heading ?? 0 } : null;
   const fromForRoute = driverPos ? { lat: driverPos.latitude, lng: driverPos.longitude } : null;
-  const { route: routePath } = useOSRM(fromForRoute && destination ? { from: fromForRoute, to: destination } : null);
+  const { route: routePath, durationSeconds: etaSeconds } = useOSRM(
+    fromForRoute && destination ? { from: fromForRoute, to: destination } : null
+  );
 
   useEffect(() => {
     if (ambulance?.current_location) setLocationInput(ambulance.current_location);
@@ -372,6 +375,9 @@ export default function AmbulanceDashboard() {
       {/* Trip Management Panel */}
       <div>
         <h2 className="mb-4 text-lg font-bold text-text-primary">Trip Management</h2>
+        <p className="mb-3 text-sm text-text-secondary">
+          Optional GPS: start trip to broadcast location. Live ETA to destination appears on the active trip card.
+        </p>
 
         {/* Active Trip */}
         {activeTrip && (
@@ -386,6 +392,16 @@ export default function AmbulanceDashboard() {
               <p className="text-sm">
                 <Badge variant="primary">{STATUS_LABELS[activeTrip.status] || activeTrip.status}</Badge>
               </p>
+              {etaSeconds != null && etaSeconds > 0 ? (
+                <ETADisplay durationSeconds={etaSeconds} label="ETA to destination:" className="text-sm" />
+              ) : tracking.isBroadcasting && destination ? (
+                <p className="text-sm text-text-muted">Calculating ETA…</p>
+              ) : (
+                <p className="text-sm text-text-muted">
+                  Start trip with GPS for live ETA (optional landmark still shown below).
+                </p>
+              )}
+              <JobCardDetails req={activeTrip} />
               {tracking.error && (
                 <div className="flex gap-2 rounded-lg bg-error/10 p-3 text-sm text-error">
                   <AlertCircle className="h-5 w-5 shrink-0" />

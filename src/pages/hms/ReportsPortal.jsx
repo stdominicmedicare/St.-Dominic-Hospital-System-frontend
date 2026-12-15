@@ -93,10 +93,10 @@ export default function ReportsPortal() {
     return () => clearTimeout(t);
   }, [toast.show]);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (reportType = type) => {
     setBusy(true);
     try {
-      const data = await apiGet(`/api/hms/reports/${type}?${qs}`);
+      const data = await apiGet(`/api/hms/reports/${reportType}?${qs}`);
       setReport(data);
     } catch (err) {
       notify(err.message, 'error');
@@ -171,7 +171,10 @@ export default function ReportsPortal() {
                       className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${
                         type === item.id ? 'bg-primary-soft font-semibold text-primary-ink' : 'text-text-primary hover:bg-surface-muted'
                       }`}
-                      onClick={() => setType(item.id)}
+                      onClick={() => {
+                        setType(item.id);
+                        run(item.id);
+                      }}
                     >
                       {item.label}
                     </button>
@@ -237,8 +240,34 @@ export default function ReportsPortal() {
             <>
               {summaryEntries.length ? (
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {summaryEntries.slice(0, 4).map(([k, v]) => (
-                    <KpiTile key={k} label={k.replace(/_/g, ' ')} value={v ?? '—'} />
+                  {summaryEntries
+                    .filter(([, v]) => typeof v !== 'object')
+                    .slice(0, 8)
+                    .map(([k, v]) => (
+                      <KpiTile key={k} label={k.replace(/_/g, ' ')} value={v ?? '—'} />
+                    ))}
+                </div>
+              ) : null}
+
+              {Array.isArray(report.sections) && report.sections.length ? (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {report.sections.map((sec) => (
+                    <Card key={sec.title} title={sec.title}>
+                      <p className="text-sm text-text-secondary">{sec.note || ''}</p>
+                      <p className="mt-2 text-lg font-semibold text-text-primary">
+                        {sec.count != null
+                          ? sec.count
+                          : sec.refunded_bookings != null
+                            ? `${sec.refunded_bookings} bookings · ${sec.credit_notes_count || 0} credit notes`
+                            : '—'}
+                      </p>
+                      {sec.no_show_among_prepaid != null ? (
+                        <p className="text-xs text-text-muted">No-shows among prepaid: {sec.no_show_among_prepaid}</p>
+                      ) : null}
+                      {sec.credit_notes_total != null ? (
+                        <p className="text-xs text-text-muted">Credit notes total: {sec.credit_notes_total}</p>
+                      ) : null}
+                    </Card>
                   ))}
                 </div>
               ) : null}

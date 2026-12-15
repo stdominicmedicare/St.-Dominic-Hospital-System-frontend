@@ -22,6 +22,7 @@ import {
 } from '../../components/common';
 import { apiGet, apiPost, apiDownload } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
+import { canAccessHiv, neutralChargeLabel } from '../../utils/hivPrivacy';
 
 const STEPS = ['Charges added', 'Invoice open', 'Part paid', 'Paid · receipt', 'Waived / insurance'];
 
@@ -42,6 +43,9 @@ function chipFor(status) {
 export default function BillingPortal() {
   const { profile } = useAuthContext();
   const canWaive = Boolean(profile?.can_give_discounts) || profile?.role === 'Admin';
+  const hivOk = canAccessHiv(profile, profile?.role);
+  const lineLabel = (l) =>
+    neutralChargeLabel(l.description || l.name, hivOk, l.code || l.item_code);
 
   const [invoices, setInvoices] = useState([]);
   const [detail, setDetail] = useState(null);
@@ -406,7 +410,7 @@ export default function BillingPortal() {
                 {(detail.lines || []).map((l) => (
                   <li key={l.id} className="flex justify-between gap-2">
                     <span>
-                      {l.description} ×{l.quantity}
+                      {lineLabel(l)} ×{l.quantity}
                     </span>
                     <span>{l.line_total}</span>
                   </li>

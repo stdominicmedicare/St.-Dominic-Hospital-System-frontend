@@ -57,6 +57,7 @@ export default function PncPortal() {
     breastfeeding: '',
     mood_screen: false,
     fp_counselled: false,
+    wound_check: '',
     baby_weight_kg: '',
     baby_temp_c: '',
     cord_status: '',
@@ -108,12 +109,16 @@ export default function PncPortal() {
         baby_weight_kg: form.baby_weight_kg ? Number(form.baby_weight_kg) : null,
         baby_temp_c: form.baby_temp_c ? Number(form.baby_temp_c) : null,
       });
+      const fpCreated = res.fp_encounter?.id || res.links?.fp?.encounter_id;
+      const immBooked = res.immunization_appointment?.id || res.links?.immunization?.appointment_id;
       notify(
         res.visit?.is_urgent
           ? 'URGENT danger signs — use Refer to doctor'
           : selected.visit_code === 'pnc4_week6'
-            ? 'Week-6 saved · link FP & immunization'
-            : 'PNC visit saved'
+            ? `Week-6 saved · FP ${fpCreated ? 'entry created' : 'linked'} · Imm ${immBooked ? 'booked' : 'linked'}`
+            : form.fp_counselled && fpCreated
+              ? 'PNC visit saved · FP follow-up created'
+              : 'PNC visit saved'
       );
       if (!res.visit?.is_urgent) setSelected(null);
       await load();
@@ -255,6 +260,18 @@ export default function PncPortal() {
                 <input type="checkbox" checked={form.fp_counselled} onChange={(e) => setForm({ ...form, fp_counselled: e.target.checked })} />
                 Family planning counselled
               </label>
+              <Select
+                label={`Wound check${selected.delivery?.mode === 'cs' ? ' (post-CS)' : ''}`}
+                value={form.wound_check}
+                onChange={(e) => setForm({ ...form, wound_check: e.target.value })}
+                options={[
+                  { value: '', label: 'Select…' },
+                  { value: 'clean', label: 'Clean / healing well' },
+                  { value: 'healing', label: 'Healing' },
+                  { value: 'infected', label: 'Infected / concern' },
+                  { value: 'na', label: 'N/A (no wound)' },
+                ]}
+              />
               <p className="text-xs font-semibold uppercase text-text-muted">Baby</p>
               <div className="grid grid-cols-2 gap-2">
                 <Input label="Weight kg" value={form.baby_weight_kg} onChange={(e) => setForm({ ...form, baby_weight_kg: e.target.value })} />
@@ -297,18 +314,22 @@ export default function PncPortal() {
                   <Button type="button" variant="secondary" disabled={busy} onClick={referDoctor}>
                     Refer to doctor
                   </Button>
-                  {selected.visit_code === 'pnc4_week6' ? (
+                  {selected.visit_code === 'pnc4_week6' || form.fp_counselled ? (
                     <>
-                      <Link to="/hms/fp">
+                      <Link to={`/hms/fp?patient_id=${encodeURIComponent(selected.mother_id || '')}`}>
                         <Button type="button" variant="secondary">
                           Open FP
                         </Button>
                       </Link>
-                      <Link to="/hms/immunization">
-                        <Button type="button" variant="secondary">
-                          Open immunization
-                        </Button>
-                      </Link>
+                      {selected.visit_code === 'pnc4_week6' ? (
+                        <Link
+                          to={`/hms/immunization?patient_id=${encodeURIComponent(selected.baby_patient_id || '')}`}
+                        >
+                          <Button type="button" variant="secondary">
+                            Open immunization
+                          </Button>
+                        </Link>
+                      ) : null}
                     </>
                   ) : null}
                 </div>

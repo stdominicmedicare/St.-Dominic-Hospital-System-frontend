@@ -55,6 +55,8 @@ const EMPTY_FORM = {
   last_name: '',
   sex: 'female',
   date_of_birth: '',
+  dob_estimated: false,
+  estimated_age_years: '',
   phone: '',
   national_id: '',
   insurance_scheme: 'none',
@@ -192,9 +194,20 @@ export default function PatientsPortal() {
   };
 
   const savePatient = async (force = false, { printCard = false } = {}) => {
+    if (!form.dob_estimated && !form.date_of_birth) {
+      return notify('Date of birth is required (or use estimated age)', 'error');
+    }
+    if (form.dob_estimated && (form.estimated_age_years === '' || form.estimated_age_years == null)) {
+      return notify('Enter estimated age in years', 'error');
+    }
     setBusy(true);
     try {
-      const payload = { ...form, force_duplicate: force || form.force_duplicate };
+      const payload = {
+        ...form,
+        force_duplicate: force || form.force_duplicate,
+        estimated_age_years: form.dob_estimated ? Number(form.estimated_age_years) : undefined,
+        date_of_birth: form.dob_estimated ? undefined : form.date_of_birth,
+      };
       const created = await apiPost('/api/hms/patients/register', payload);
       notify(`Registered ${created.mrn || created.full_name}`);
       setShowRegister(false);
@@ -377,7 +390,21 @@ export default function PatientsPortal() {
                   </Td>
                   <Td>{p.phone || '—'}</Td>
                   <Td className="text-xs">{p.mother_name || p.mother?.full_name || '—'}</Td>
-                  <Td>{p.insurance_scheme || 'none'}</Td>
+                  <Td>
+                    <div>{p.insurance_scheme || 'none'}</div>
+                    {/* REQ-39: programs only present when API allows this role */}
+                    {p.programs?.hiv || p.programs?.anc || p.programs?.fp ? (
+                      <div className="mt-0.5 text-[10px] text-text-muted">
+                        {[
+                          p.programs.hiv && 'HIV',
+                          p.programs.anc && 'ANC',
+                          p.programs.fp && 'FP',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    ) : null}
+                  </Td>
                 </TableRow>
               ))}
               {!patients.length ? (
@@ -506,6 +533,7 @@ export default function PatientsPortal() {
               ) : null}
               <p className="text-xs text-text-muted">
                 Timeline from every portal. HIV entries are hidden unless your role may see them.
+                Lab results appear only after verification.
               </p>
               <ul className="max-h-[28rem] space-y-2 overflow-y-auto text-sm">
                 {timeline.map((ev) => (
@@ -545,7 +573,6 @@ export default function PatientsPortal() {
             ['first_name', 'First name *'],
             ['middle_name', 'Middle name'],
             ['last_name', 'Last name *'],
-            ['date_of_birth', 'Date of birth *', 'date'],
             ['phone', 'Phone'],
             ['national_id', 'National ID'],
             ['insurance_member_no', 'Member no.'],
@@ -565,6 +592,40 @@ export default function PatientsPortal() {
               />
             </label>
           ))}
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={form.dob_estimated}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  dob_estimated: e.target.checked,
+                  date_of_birth: e.target.checked ? '' : f.date_of_birth,
+                }))
+              }
+            />
+            Age unknown — use estimated age (years)
+          </label>
+          {form.dob_estimated ? (
+            <label className="block text-sm">
+              <span className="mb-1 block text-text-secondary">Estimated age (years) *</span>
+              <Input
+                type="number"
+                min="0"
+                value={form.estimated_age_years}
+                onChange={(e) => setForm((f) => ({ ...f, estimated_age_years: e.target.value }))}
+              />
+            </label>
+          ) : (
+            <label className="block text-sm">
+              <span className="mb-1 block text-text-secondary">Date of birth *</span>
+              <Input
+                type="date"
+                value={form.date_of_birth}
+                onChange={(e) => setForm((f) => ({ ...f, date_of_birth: e.target.value }))}
+              />
+            </label>
+          )}
           <label className="block text-sm">
             <span className="mb-1 block text-text-secondary">Sex *</span>
             <Select value={form.sex} onChange={(e) => setForm((f) => ({ ...f, sex: e.target.value }))}>

@@ -191,6 +191,13 @@ export default function ICUDashboard() {
             const statusLabel = bed.status ? bed.status.charAt(0).toUpperCase() + bed.status.slice(1) : '–';
             const wardFloor = [bed.ward, bed.floor].filter(Boolean).join(' • ') || '–';
             const equipmentList = Array.isArray(bed.equipment_list) ? bed.equipment_list : [];
+            const equipmentStatus =
+              bed.equipment_status && typeof bed.equipment_status === 'object' ? bed.equipment_status : {};
+            const eqStatusClass = (s) => {
+              if (s === 'faulty') return 'bg-red-100 text-red-800';
+              if (s === 'in_use') return 'bg-amber-100 text-amber-900';
+              return 'bg-green-100 text-green-800';
+            };
 
             return (
               <div
@@ -219,9 +226,13 @@ export default function ICUDashboard() {
                     {equipmentList.map((eq) => (
                       <span
                         key={eq}
-                        className="inline-flex rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800"
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${eqStatusClass(equipmentStatus[eq] || 'free')}`}
+                        title={equipmentStatus[eq] || 'free'}
                       >
                         {eq}
+                        {equipmentStatus[eq]
+                          ? ` · ${String(equipmentStatus[eq]).replace(/_/g, ' ')}`
+                          : ''}
                       </span>
                     ))}
                   </div>

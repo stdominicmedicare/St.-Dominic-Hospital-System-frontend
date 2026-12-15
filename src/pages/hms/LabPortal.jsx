@@ -24,6 +24,7 @@ import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import DualIdConfirmModal from '../../components/hms/DualIdConfirmModal';
 import SentReceivedPanel from '../../components/hms/SentReceivedPanel';
+import { canAccessHiv, neutralLabTestLabel } from '../../utils/hivPrivacy';
 
 const STEPS = [
   'Requested',
@@ -64,6 +65,8 @@ function orderStatusLabel(o) {
 export default function LabPortal() {
   const { profile } = useAuthContext();
   const canVerify = Boolean(profile?.can_verify_lab) || profile?.role === 'Admin';
+  const hivOk = canAccessHiv(profile, profile?.role);
+  const testLabel = (test) => neutralLabTestLabel(test?.name, hivOk, test?.code) || 'Test';
 
   const [worklist, setWorklist] = useState([]);
   const [catalogue, setCatalogue] = useState([]);
@@ -249,6 +252,11 @@ export default function LabPortal() {
     return Array.isArray(r) ? r[0] : r;
   })();
   const isCriticalActive = Boolean(activeResult?.is_critical);
+  // REQ-42: hide/disable Verify when current user entered the result.
+  const isSelfEnterer = Boolean(
+    activeResult?.entered_by && profile?.id && activeResult.entered_by === profile.id
+  );
+  const canVerifyThis = canVerify && !isSelfEnterer;
 
   const saveCriticalNotify = async () => {
     if (!activeItemId) return;
@@ -339,7 +347,7 @@ export default function LabPortal() {
     o.request_no || o.id?.slice(0, 8),
     o.patient?.full_name || o.patient_id,
     o.source || '',
-    (o.items || []).map((i) => i.test?.name || '').join(', '),
+    (o.items || []).map((i) => testLabel(i.test)).join(', '),
     o.priority,
     o.notes || '',
     o.status,
@@ -539,7 +547,7 @@ export default function LabPortal() {
                       <div className="text-xs text-text-muted">{o.patient?.mrn || o.patient_id?.slice(0, 8)}</div>
                     </Td>
                     <Td>{o.source || '—'}</Td>
-                    <Td>{(o.items || []).map((i) => i.test?.name).filter(Boolean).join(', ') || '—'}</Td>
+                    <Td>{(o.items || []).map((i) => testLabel(i.test)).filter(Boolean).join(', ') || '—'}</Td>
                     <Td>
                       <StatusChip
                         status={isUrgent ? 'urgent' : 'waiting'}
@@ -628,7 +636,7 @@ export default function LabPortal() {
                 }}
                 options={(selected.items || []).map((i) => ({
                   value: i.id,
-                  label: `${i.test?.name || 'Test'} (${i.status})`,
+                  label: `${testLabel(i.test)} (${i.status})`,
                 }))}
               />
               <Input
@@ -697,13 +705,20 @@ export default function LabPortal() {
                 <Button type="button" variant="secondary" disabled={busy} onClick={saveResult}>
                   Save draft
                 </Button>
-                <Button type="button" variant="primary" disabled={busy || !canVerify} onClick={verify}>
-                  Verify (supervisor)
-                </Button>
+                {canVerifyThis ? (
+                  <Button type="button" variant="primary" disabled={busy} onClick={verify}>
+                    Verify (supervisor)
+                  </Button>
+                ) : null}
               </div>
               {!canVerify && (
                 <p className="text-xs text-amber-700">Your account lacks the “can verify lab” flag.</p>
               )}
+              {canVerify && isSelfEnterer ? (
+                <p className="text-xs text-amber-700">
+                  You entered this result — another authorized user must verify it.
+                </p>
+              ) : null}
             </>
           )}
         </Card>

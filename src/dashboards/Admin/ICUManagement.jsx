@@ -86,6 +86,14 @@ export default function ICUManagement() {
       : (typeof editModal.equipment_list === 'string'
           ? editModal.equipment_list.split(',').map((s) => s.trim()).filter(Boolean)
           : []);
+    // REQ-138: keep status map in sync with equipment names
+    const statusMap = { ...(editModal.equipment_status || {}) };
+    for (const name of equipment) {
+      if (!statusMap[name]) statusMap[name] = 'free';
+    }
+    Object.keys(statusMap).forEach((k) => {
+      if (!equipment.includes(k)) delete statusMap[k];
+    });
     updateBed.mutate(
       {
         id: editModal.id,
@@ -93,6 +101,7 @@ export default function ICUManagement() {
         ward: editModal.ward ?? '',
         floor: editModal.floor ?? '',
         equipment_list: equipment,
+        equipment_status: statusMap,
       },
       {
         onSuccess: () => {
@@ -379,6 +388,31 @@ export default function ICUManagement() {
               value={Array.isArray(editModal.equipment_list) ? editModal.equipment_list.join(', ') : (editModal.equipment_list || '')}
               onChange={(e) => setEditModal((p) => ({ ...p, equipment_list: e.target.value }))}
             />
+            {(Array.isArray(editModal.equipment_list)
+              ? editModal.equipment_list
+              : String(editModal.equipment_list || '')
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+            ).map((eq) => (
+              <label key={eq} className="block text-sm">
+                <span className="mb-1 block text-text-secondary">{eq} status</span>
+                <select
+                  className="w-full rounded border border-border bg-surface px-2 py-1.5"
+                  value={(editModal.equipment_status || {})[eq] || 'free'}
+                  onChange={(e) =>
+                    setEditModal((p) => ({
+                      ...p,
+                      equipment_status: { ...(p.equipment_status || {}), [eq]: e.target.value },
+                    }))
+                  }
+                >
+                  <option value="free">Free</option>
+                  <option value="in_use">In use</option>
+                  <option value="faulty">Faulty</option>
+                </select>
+              </label>
+            ))}
             <div className="flex gap-2">
               <Button type="submit" variant="primary" disabled={updateBed.isPending}>
                 Save

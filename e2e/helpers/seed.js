@@ -125,16 +125,19 @@ export async function ensureStaff({ email, password, fullName, role, flags = {} 
   }
 
   async function upsertRole(appRole) {
+    const hiv = Boolean(flags.can_access_hiv);
     return admin.from('profiles').upsert({
       id: user.id,
       email,
       full_name: fullName || email,
       role: appRole,
       is_active: true,
-      can_access_hiv: Boolean(flags.can_access_hiv),
+      can_access_hiv: hiv,
       can_verify_lab: Boolean(flags.can_verify_lab),
       can_give_discounts: Boolean(flags.can_give_discounts),
       can_export_reports: Boolean(flags.can_export_reports),
+      // REQ-43: HIV-flagged staff require MFA (soft mode unless enforcement on)
+      mfa_required: Boolean(flags.mfa_required) || hiv || appRole === 'Admin',
       password_changed_at: new Date().toISOString(),
     });
   }

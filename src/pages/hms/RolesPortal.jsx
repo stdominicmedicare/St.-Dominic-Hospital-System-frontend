@@ -140,7 +140,11 @@ export default function RolesPortal() {
     try {
       const res = await apiPost('/api/hms/users', {
         ...form,
-        require_2fa: form.mfa_required || form.role === 'Administrator',
+        // REQ-43: HIV access forces MFA (same as Administrator)
+        require_2fa:
+          form.mfa_required || form.role === 'Administrator' || form.can_access_hiv,
+        mfa_required:
+          form.mfa_required || form.role === 'Administrator' || form.can_access_hiv,
       });
       notify(res.message || 'User created');
       if (res.temporary_password) setCreatedTempPw(res.temporary_password);
@@ -167,7 +171,10 @@ export default function RolesPortal() {
         can_verify_lab: editUser.can_verify_lab,
         can_give_discounts: editUser.can_give_discounts,
         can_export_reports: editUser.can_export_reports,
-        mfa_required: editUser.mfa_required,
+        mfa_required:
+          editUser.mfa_required ||
+          editUser.can_access_hiv ||
+          editUser.hms_role === 'Administrator',
         require_password_change: editUser.require_password_change,
         unlock: editUser._unlock || false,
       });
@@ -391,7 +398,12 @@ export default function RolesPortal() {
                   role: e.target.value,
                   job_title:
                     ROLE_OPTIONS.find((r) => r.value === e.target.value)?.label || e.target.value,
-                  mfa_required: e.target.value === 'Administrator' ? true : f.mfa_required,
+                  mfa_required:
+                    e.target.value === 'Administrator' ||
+                    e.target.value === 'HIVCounsellor' ||
+                    e.target.value === 'ARTDoctor'
+                      ? true
+                      : f.mfa_required,
                   can_access_hiv:
                     e.target.value === 'HIVCounsellor' || e.target.value === 'ARTDoctor'
                       ? true
@@ -418,7 +430,18 @@ export default function RolesPortal() {
                   <input
                     type="checkbox"
                     checked={Boolean(form[key])}
-                    onChange={(e) => setField(key, e.target.checked)}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      if (key === 'can_access_hiv') {
+                        setForm((f) => ({
+                          ...f,
+                          can_access_hiv: on,
+                          mfa_required: on ? true : f.mfa_required,
+                        }));
+                      } else {
+                        setField(key, on);
+                      }
+                    }}
                   />
                   {label}
                 </label>
@@ -427,12 +450,20 @@ export default function RolesPortal() {
             <label className="flex min-h-9 items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={Boolean(form.mfa_required) || form.role === 'Administrator'}
-                disabled={form.role === 'Administrator'}
+                checked={
+                  Boolean(form.mfa_required) ||
+                  form.role === 'Administrator' ||
+                  Boolean(form.can_access_hiv)
+                }
+                disabled={form.role === 'Administrator' || Boolean(form.can_access_hiv)}
                 onChange={(e) => setField('mfa_required', e.target.checked)}
               />
               Require 2-step verification
-              {form.role === 'Administrator' ? ' (required for Administrator)' : ''}
+              {form.role === 'Administrator'
+                ? ' (required for Administrator)'
+                : form.can_access_hiv
+                  ? ' (required for HIV access)'
+                  : ''}
             </label>
             <label className="flex min-h-9 items-center gap-2 text-sm">
               <input
@@ -479,7 +510,12 @@ export default function RolesPortal() {
                   hms_role: e.target.value,
                   job_title:
                     ROLE_OPTIONS.find((r) => r.value === e.target.value)?.label || e.target.value,
-                  mfa_required: e.target.value === 'Administrator' ? true : u.mfa_required,
+                  mfa_required:
+                    e.target.value === 'Administrator' ||
+                    e.target.value === 'HIVCounsellor' ||
+                    e.target.value === 'ARTDoctor'
+                      ? true
+                      : u.mfa_required,
                   can_access_hiv:
                     e.target.value === 'HIVCounsellor' || e.target.value === 'ARTDoctor'
                       ? true
@@ -508,9 +544,26 @@ export default function RolesPortal() {
                 <label key={key} className="flex min-h-9 items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={Boolean(editUser[key])}
-                    disabled={key === 'mfa_required' && editUser.hms_role === 'Administrator'}
-                    onChange={(e) => setEditUser((u) => ({ ...u, [key]: e.target.checked }))}
+                    checked={
+                      key === 'mfa_required'
+                        ? Boolean(editUser.mfa_required) ||
+                          Boolean(editUser.can_access_hiv) ||
+                          editUser.hms_role === 'Administrator'
+                        : Boolean(editUser[key])
+                    }
+                    disabled={
+                      key === 'mfa_required' &&
+                      (editUser.hms_role === 'Administrator' || Boolean(editUser.can_access_hiv))
+                    }
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setEditUser((u) => {
+                        if (key === 'can_access_hiv') {
+                          return { ...u, can_access_hiv: on, mfa_required: on ? true : u.mfa_required };
+                        }
+                        return { ...u, [key]: on };
+                      });
+                    }}
                   />
                   {label}
                 </label>

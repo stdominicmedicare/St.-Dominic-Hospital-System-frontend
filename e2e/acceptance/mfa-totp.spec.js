@@ -39,6 +39,14 @@ test('14.5 MFA status endpoint reports supabase_totp provider shape', async ({ r
   }
 });
 
+test('REQ-43 HIV-flagged user has mfa_required like Admin', async ({ request }) => {
+  const hivToken = fx.tokens.hivDoctor;
+  expect(hivToken).toBeTruthy();
+  const res = await apiJson(request, 'GET', '/api/auth/mfa/status', { token: hivToken });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  expect(res.body.mfa_required).toBe(true);
+});
+
 test('14.5 MFA enforcement: aal1 Admin blocked when ENABLE_MFA_ENFORCEMENT=true', async ({
   request,
 }) => {

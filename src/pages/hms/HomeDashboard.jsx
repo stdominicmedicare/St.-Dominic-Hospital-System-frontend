@@ -327,9 +327,10 @@ export default function HomeDashboard() {
       </div>
 
       <p className="text-sm text-text-secondary">
-        Counts refresh every 60s.
+        Counts refresh every 60s. MPI total patients {aligned?.total_patients ?? counts?.total_patients ?? '—'}{' '}
+        (master index). Program tiles are activity counts — they do not sum to MPI.
         {aligned
-          ? ` Reports aligned (same day): OPD ${aligned.opd_visits_today ?? aligned.opd_visits ?? '—'} · Appts ${aligned.appointments_today ?? aligned.appointments ?? '—'} · Lab pending ${aligned.pending_lab ?? '—'} · Open invoices ${aligned.open_invoices ?? '—'} · In labour ${aligned.maternity_in_labour ?? '—'} · Imm due ${aligned.imm_due_week ?? '—'}.`
+          ? ` Same-day activity: OPD ${aligned.opd_visits_today ?? aligned.opd_visits ?? '—'} · Appts ${aligned.appointments_today ?? aligned.appointments ?? '—'} · Lab pending ${aligned.pending_lab ?? '—'} · Open invoices ${aligned.open_invoices ?? '—'} · In labour ${aligned.maternity_in_labour ?? '—'} · Imm due ${aligned.imm_due_week ?? '—'}.`
           : ' Open Reports → Dashboard-aligned counts to reconcile the same day.'}
       </p>
     </div>

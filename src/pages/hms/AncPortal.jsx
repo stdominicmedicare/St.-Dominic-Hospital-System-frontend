@@ -21,7 +21,7 @@ import {
   Toast,
   Modal,
 } from '../../components/common';
-import { apiGet, apiPost } from '../../services/api';
+import { apiGet, apiPost, apiPatch } from '../../services/api';
 import { useAuthContext } from '../../auth/AuthContext';
 import { getPortalAccess } from '../../permissions/hmsPermissions';
 import { canAccessHiv, displayHivStatus } from '../../utils/hivPrivacy';
@@ -77,13 +77,19 @@ export default function AncPortal() {
     iptp_given: false,
     iron_folate_given: false,
     td_given: false,
+    td_dose_no: '1',
     bed_net_given: false,
     danger_signs: '',
     next_visit_date: '',
     hb_g_dl: '',
     care_plan_actions: '',
     care_plan_interval_days: '7',
+    birth_plan_facility: '',
+    birth_plan_transport: '',
+    birth_plan_companion: '',
+    birth_plan_emergency_funds: '',
   });
+  const [datingScan, setDatingScan] = useState({ edd: '', dating_scan_date: '', dating_scan_ga_weeks: '' });
   const [doctorRef, setDoctorRef] = useState({ reason: '', urgency: 'urgent' });
   const [referralHistory, setReferralHistory] = useState([]);
   const [dtgIron, setDtgIron] = useState(null);
@@ -144,6 +150,21 @@ export default function AncPortal() {
   const open = useCallback(async (row) => {
     setSelected(row);
     setDoctorRef({ reason: '', urgency: 'urgent' });
+    setDatingScan({
+      edd: row.edd || '',
+      dating_scan_date: row.dating_scan_date || '',
+      dating_scan_ga_weeks: row.dating_scan_ga_weeks != null ? String(row.dating_scan_ga_weeks) : '',
+    });
+    setForm((f) => ({
+      ...f,
+      birth_plan_facility: row.birth_plan_facility || '',
+      birth_plan_transport: row.birth_plan_transport || '',
+      birth_plan_companion: row.birth_plan_companion || '',
+      birth_plan_emergency_funds: row.birth_plan_emergency_funds || '',
+      td_dose_no: Array.isArray(row.td_history) && row.td_history.length
+        ? String(Math.max(...row.td_history.map((d) => Number(d.dose_no) || 0)) + 1)
+        : '1',
+    }));
     try {
       const v = await apiGet(`/api/hms/anc/pregnancies/${row.id}/visits`);
       setVisits(v || []);
@@ -195,6 +216,28 @@ export default function AncPortal() {
     }
   };
 
+  const saveDatingScan = async () => {
+    if (!selected || !datingScan.edd) return notify('Enter EDD from dating scan', 'error');
+    setBusy(true);
+    try {
+      const updated = await apiPatch(`/api/hms/anc/pregnancies/${selected.id}`, {
+        edd: datingScan.edd,
+        edd_source: 'dating_scan',
+        dating_scan_date: datingScan.dating_scan_date || null,
+        dating_scan_ga_weeks: datingScan.dating_scan_ga_weeks
+          ? Number(datingScan.dating_scan_ga_weeks)
+          : null,
+      });
+      notify('EDD updated from dating scan');
+      setSelected(updated);
+      await load();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const likelyHighRisk =
     Boolean(selected?.high_risk) ||
     (form.hb_g_dl !== '' && Number(form.hb_g_dl) < 10) ||
@@ -211,6 +254,7 @@ export default function AncPortal() {
       const res = await apiPost('/api/hms/anc/visits', {
         pregnancy_id: selected.id,
         ...form,
+        td_dose_no: form.td_given && form.td_dose_no ? Number(form.td_dose_no) : undefined,
         bp_systolic: form.bp_systolic ? Number(form.bp_systolic) : null,
         bp_diastolic: form.bp_diastolic ? Number(form.bp_diastolic) : null,
         weight_kg: form.weight_kg ? Number(form.weight_kg) : null,
@@ -386,7 +430,8 @@ export default function AncPortal() {
           {selected ? (
             <div className="space-y-3">
               <p className="text-sm text-text-secondary">
-                LMP {selected.lmp || '—'} → EDD {selected.edd || '—'} · BG {selected.blood_group || '—'} · HIV{' '}
+                LMP {selected.lmp || '—'} → EDD {selected.edd || '—'}
+                {selected.edd_source ? ` (${selected.edd_source})` : ''} · BG {selected.blood_group || '—'} · HIV{' '}
                 {displayHivStatus(selected.hiv_status, {
                   canAccessHiv: hivOk,
                   restricted: selected.hiv_restricted,
@@ -397,6 +442,80 @@ export default function AncPortal() {
                 Registration BG / HIV / Hb are not verified lab results — treat Lab portal values as Unverified until
                 Verified.
               </p>
+              {canEdit ? (
+                <div className="space-y-2 rounded-md border border-border p-3">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Update EDD from dating scan</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Scan date"
+                      type="date"
+                      value={datingScan.dating_scan_date}
+                      onChange={(e) => setDatingScan({ ...datingScan, dating_scan_date: e.target.value })}
+                    />
+                    <Input
+                      label="GA at scan (weeks)"
+                      value={datingScan.dating_scan_ga_weeks}
+                      onChange={(e) => setDatingScan({ ...datingScan, dating_scan_ga_weeks: e.target.value })}
+                    />
+                    <Input
+                      label="New EDD"
+                      type="date"
+                      value={datingScan.edd}
+                      onChange={(e) => setDatingScan({ ...datingScan, edd: e.target.value })}
+                    />
+                  </div>
+                  <Button type="button" variant="secondary" disabled={busy} onClick={saveDatingScan}>
+                    Save EDD from scan
+                  </Button>
+                </div>
+              ) : null}
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-xs font-semibold uppercase text-text-muted">Birth plan</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    label="Preferred facility"
+                    value={form.birth_plan_facility}
+                    onChange={(e) => setForm({ ...form, birth_plan_facility: e.target.value })}
+                  />
+                  <Input
+                    label="Transport plan"
+                    value={form.birth_plan_transport}
+                    onChange={(e) => setForm({ ...form, birth_plan_transport: e.target.value })}
+                  />
+                  <Input
+                    label="Birth companion"
+                    value={form.birth_plan_companion}
+                    onChange={(e) => setForm({ ...form, birth_plan_companion: e.target.value })}
+                  />
+                  <Input
+                    label="Emergency funds"
+                    value={form.birth_plan_emergency_funds}
+                    onChange={(e) => setForm({ ...form, birth_plan_emergency_funds: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-xs font-semibold uppercase text-text-muted">Td history</p>
+                {Array.isArray(selected.td_history) && selected.td_history.length ? (
+                  <ul className="text-sm text-text-secondary">
+                    {selected.td_history.map((d) => (
+                      <li key={`${d.dose_no}-${d.given_date}`}>
+                        Dose {d.dose_no}: {d.given_date || '—'}
+                        {d.notes ? ` · ${d.notes}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-text-muted">No prior Td doses recorded.</p>
+                )}
+                {canEdit ? (
+                  <Input
+                    label="Td dose no. if giving today"
+                    value={form.td_dose_no}
+                    onChange={(e) => setForm({ ...form, td_dose_no: e.target.value })}
+                  />
+                ) : null}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <Input label="BP systolic" value={form.bp_systolic} onChange={(e) => setForm({ ...form, bp_systolic: e.target.value })} />
                 <Input label="BP diastolic" value={form.bp_diastolic} onChange={(e) => setForm({ ...form, bp_diastolic: e.target.value })} />
