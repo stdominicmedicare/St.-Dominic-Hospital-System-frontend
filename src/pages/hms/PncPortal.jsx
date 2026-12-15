@@ -33,6 +33,29 @@ const CODE_STEP = {
   pnc4_week6: 4,
 };
 
+/** REQ-59 structured danger-sign checklists */
+const MOTHER_DANGER = [
+  { key: 'heavy_bleeding', label: 'Heavy bleeding' },
+  { key: 'fever', label: 'Fever' },
+  { key: 'severe_headache', label: 'Severe headache / visual disturbance' },
+  { key: 'seizure', label: 'Seizure / convulsions' },
+  { key: 'foul_discharge', label: 'Foul-smelling discharge' },
+  { key: 'breast_pain', label: 'Breast pain / mastitis' },
+  { key: 'wound_infection', label: 'Wound infection' },
+  { key: 'mood_crisis', label: 'Severe mood crisis / suicidal thoughts' },
+];
+
+const NEWBORN_DANGER = [
+  { key: 'poor_feeding', label: 'Poor / refused feeding' },
+  { key: 'fever_or_cold', label: 'Fever or feels cold' },
+  { key: 'fast_breathing', label: 'Fast / difficult breathing' },
+  { key: 'convulsions', label: 'Convulsions' },
+  { key: 'jaundice', label: 'Jaundice (yellow eyes/skin)' },
+  { key: 'cord_infection', label: 'Cord redness / pus' },
+  { key: 'lethargy', label: 'Lethargy / unconscious' },
+  { key: 'diarrhoea', label: 'Diarrhoea / vomiting' },
+];
+
 function chipStatus(row) {
   if (row.status === 'missed' || row.days_late > 0) return 'urgent';
   if (row.status === 'arrived') return 'in-progress';
@@ -63,9 +86,19 @@ export default function PncPortal() {
     cord_status: '',
     jaundice: '',
     danger_signs: '',
+    mother_danger_checklist: {},
+    newborn_danger_checklist: {},
   });
   const [doctorUrgency, setDoctorUrgency] = useState('urgent');
   const [referralHistory, setReferralHistory] = useState([]);
+
+  const toggleChecklist = (which, key) => {
+    setForm((f) => {
+      const cur = { ...(f[which] || {}) };
+      cur[key] = !cur[key];
+      return { ...f, [which]: cur };
+    });
+  };
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -279,7 +312,41 @@ export default function PncPortal() {
                 <Input label="Cord" value={form.cord_status} onChange={(e) => setForm({ ...form, cord_status: e.target.value })} />
                 <Input label="Jaundice" value={form.jaundice} onChange={(e) => setForm({ ...form, jaundice: e.target.value })} />
               </div>
-              <Input label="Danger signs" value={form.danger_signs} onChange={(e) => setForm({ ...form, danger_signs: e.target.value })} />
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-xs font-semibold uppercase text-text-muted">Mother danger signs</p>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {MOTHER_DANGER.map((item) => (
+                    <label key={item.key} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form.mother_danger_checklist?.[item.key])}
+                        onChange={() => toggleChecklist('mother_danger_checklist', item.key)}
+                        disabled={!canEdit}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs font-semibold uppercase text-text-muted">Newborn danger signs</p>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {NEWBORN_DANGER.map((item) => (
+                    <label key={item.key} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form.newborn_danger_checklist?.[item.key])}
+                        onChange={() => toggleChecklist('newborn_danger_checklist', item.key)}
+                        disabled={!canEdit}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <Input
+                label="Other danger notes (optional)"
+                value={form.danger_signs}
+                onChange={(e) => setForm({ ...form, danger_signs: e.target.value })}
+              />
               {canEdit ? (
                 <Select
                   label="Doctor referral urgency"

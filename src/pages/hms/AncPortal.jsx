@@ -205,10 +205,30 @@ export default function AncPortal() {
     }
   }, []);
 
-  // REQ-19: deep-link from OPD (and similar) via ?patient=&pregnancy=
+  // REQ-19: deep-link from OPD via ?patient=&pregnancy= or ?patient=&register=1 (same MRN, no duplicate)
   useEffect(() => {
     const pregnancyId = searchParams.get('pregnancy');
     const patientId = searchParams.get('patient');
+    const wantRegister = searchParams.get('register') === '1';
+    if (wantRegister && patientId) {
+      setReg((r) => ({ ...r, patient_id: patientId }));
+      setShowReg(true);
+      // Ensure deep-linked patient is in the register dropdown (not only first page of /patients)
+      let cancelled = false;
+      (async () => {
+        try {
+          const p = await apiGet(`/api/hms/patients/${encodeURIComponent(patientId)}`);
+          if (cancelled || !p?.id) return;
+          setPatients((prev) => (prev.some((x) => x.id === p.id) ? prev : [p, ...prev]));
+        } catch {
+          /* keep modal open with patient_id even if lookup fails */
+        }
+      })();
+      if (!rows.length) return () => { cancelled = true; };
+      const hit = rows.find((r) => r.patient_id === patientId || r.patient?.id === patientId);
+      if (hit) open(hit);
+      return () => { cancelled = true; };
+    }
     if (!rows.length) return;
     if (pregnancyId) {
       const hit = rows.find((r) => r.id === pregnancyId);

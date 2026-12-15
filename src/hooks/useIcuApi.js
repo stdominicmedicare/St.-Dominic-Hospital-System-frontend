@@ -114,11 +114,12 @@ export function useAddIcuMonitoringLog() {
 export function useDischargeIcuPatient() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ admissionRecordId, discharge_reason, final_status, handover }) =>
+    mutationFn: ({ admissionRecordId, discharge_reason, final_status, handover, override_reason }) =>
       apiPatch(`/api/icu/admission-records/${admissionRecordId}/discharge`, {
         discharge_reason,
         final_status,
         ...(handover ? { handover } : {}),
+        ...(override_reason ? { override_reason } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard });
@@ -131,14 +132,28 @@ export function useDischargeIcuPatient() {
 export function useTransferBed() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ admissionRecordId, new_bed_id, handover }) =>
+    mutationFn: ({ admissionRecordId, new_bed_id, handover, override_reason }) =>
       apiPatch(`/api/icu/admission-records/${admissionRecordId}/transfer-bed`, {
         new_bed_id,
         ...(handover ? { handover } : {}),
+        ...(override_reason ? { override_reason } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard });
       queryClient.invalidateQueries({ queryKey: keys.activePatients });
+    },
+  });
+}
+
+/** REQ-180: nurse or admin co-confirm before discharge/bed/charges */
+export function useConfirmIcuAdmission() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ admissionRecordId, side }) =>
+      apiPost(`/api/hms/icu/admissions/${admissionRecordId}/confirm`, { side }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.activePatients });
+      queryClient.invalidateQueries({ queryKey: keys.dashboard });
     },
   });
 }

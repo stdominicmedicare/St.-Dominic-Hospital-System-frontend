@@ -153,7 +153,9 @@ export default function OpdPortal() {
     pickup_landmark: '',
     contact_phone: '',
     patient_condition: '',
+    condition_category: 'medical',
   });
+  const [pregnancyTestPositive, setPregnancyTestPositive] = useState(false);
 
   const notify = (message, type = 'success') => setToast({ visible: true, message, type });
 
@@ -228,6 +230,7 @@ export default function OpdPortal() {
   const openVisit = async (row) => {
     setSelected(row);
     setLinkedPregnancy(null);
+    setPregnancyTestPositive(false);
     const v = row.vitals || {};
     setForm({
       bp: v.bp || '',
@@ -772,7 +775,30 @@ export default function OpdPortal() {
                     Open ANC record
                   </Link>
                 </p>
-              ) : null}
+              ) : (
+                <div className="rounded-md border border-border bg-surface-muted/30 px-3 py-2 text-sm space-y-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={pregnancyTestPositive}
+                      disabled={!canEdit}
+                      onChange={(e) => setPregnancyTestPositive(e.target.checked)}
+                    />
+                    Pregnancy test positive (same patient record)
+                  </label>
+                  {pregnancyTestPositive ? (
+                    <p>
+                      Start ANC on this MRN —{' '}
+                      <Link
+                        className="text-primary underline font-medium"
+                        to={`/hms/anc?patient=${encodeURIComponent(selected.patient_id || selected.patient?.id || '')}&register=1`}
+                      >
+                        Register ANC on this patient
+                      </Link>
+                    </p>
+                  ) : null}
+                </div>
+              )}
               {emergencyStatus?.icu || emergencyStatus?.ambulance ? (
                 <div className="rounded-md border border-border bg-surface-muted/40 px-3 py-2 text-sm">
                   <p className="text-xs font-semibold uppercase text-text-muted">Emergency status</p>
@@ -1199,8 +1225,20 @@ export default function OpdPortal() {
             value={ambForm.contact_phone}
             onChange={(e) => setAmbForm({ ...ambForm, contact_phone: e.target.value })}
           />
+          <Select
+            label="Condition category (driver-visible)"
+            value={ambForm.condition_category}
+            onChange={(e) => setAmbForm({ ...ambForm, condition_category: e.target.value })}
+            options={[
+              { value: 'trauma', label: 'Trauma' },
+              { value: 'obstetric', label: 'Obstetric' },
+              { value: 'medical', label: 'Medical' },
+              { value: 'pediatric', label: 'Pediatric' },
+              { value: 'other', label: 'Other' },
+            ]}
+          />
           <Input
-            label="Patient condition"
+            label="Patient condition (clinical — not shown to driver)"
             value={ambForm.patient_condition}
             onChange={(e) => setAmbForm({ ...ambForm, patient_condition: e.target.value })}
           />

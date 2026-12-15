@@ -98,6 +98,15 @@ export default function PatientsPortal() {
   const [busy, setBusy] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeForm, setMergeForm] = useState({ survivor_id: '', duplicate_id: '', reason: '' });
+  const [mergeCases, setMergeCases] = useState([]);
+  const [officers, setOfficers] = useState([]);
+  const [assignForm, setAssignForm] = useState({
+    assigned_to: '',
+    due_date: '',
+    survivor_candidate_id: '',
+    notes: '',
+  });
+  const [mineOnly, setMineOnly] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingPatient, setPendingPatient] = useState(null);
   const [confirmMrn, setConfirmMrn] = useState('');
@@ -127,9 +136,27 @@ export default function PatientsPortal() {
     }
   }, [q]);
 
+  const loadMergeCases = useCallback(async () => {
+    try {
+      const [cases, offs] = await Promise.all([
+        apiGet(`/api/hms/patients/merge-cases?${mineOnly ? 'mine=1' : 'status=open'}`),
+        apiGet('/api/hms/patients/records-officers'),
+      ]);
+      setMergeCases(Array.isArray(cases) ? cases : []);
+      setOfficers(Array.isArray(offs) ? offs : []);
+    } catch {
+      setMergeCases([]);
+      setOfficers([]);
+    }
+  }, [mineOnly]);
+
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    loadMergeCases();
+  }, [loadMergeCases]);
 
   useEffect(() => {
     if (!toast.show) return undefined;
@@ -329,6 +356,34 @@ export default function PatientsPortal() {
       notify('Patients merged (audited)');
       setMergeOpen(false);
       await load();
+      await loadMergeCases();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const assignDuplicateCluster = async () => {
+    if (!duplicates.length) return notify('Run Check duplicates first', 'error');
+    if (!assignForm.assigned_to || !assignForm.due_date) {
+      return notify('Pick a records officer and due date', 'error');
+    }
+    setBusy(true);
+    try {
+      const survivor = assignForm.survivor_candidate_id || duplicates[0].id;
+      const dupIds = duplicates.map((d) => d.id).filter((id) => id !== survivor);
+      await apiPost('/api/hms/patients/merge-cases', {
+        survivor_candidate_id: survivor,
+        duplicate_candidate_ids: dupIds.length ? dupIds : [duplicates[0].id],
+        assigned_to: assignForm.assigned_to,
+        due_date: assignForm.due_date,
+        match_summary: duplicates,
+        notes: assignForm.notes || null,
+      });
+      notify('Duplicate cluster assigned');
+      setAssignForm({ assigned_to: '', due_date: '', survivor_candidate_id: '', notes: '' });
+      await loadMergeCases();
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -392,8 +447,91 @@ export default function PatientsPortal() {
         <KpiTile label="Total patients" value={kpis?.total_patients ?? '—'} />
         <KpiTile label="Registered today" value={kpis?.registered_today ?? '—'} />
         <KpiTile label="Possible duplicates" value={duplicates.length || '—'} subtitle="From last check" />
-        <KpiTile label="With insurance" value={kpis?.with_insurance ?? '—'} />
+        <KpiTile label="Open merge cases" value={mergeCases.length} subtitle={mineOnly ? 'Assigned to me' : 'All open'} />
       </div>
+
+      {(canEdit || canAdmin) && (
+        <Card className="space-y-3" hover={false}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-text-primary">Duplicate merge assignments</h2>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
+              My due merges
+            </label>
+          </div>
+          {duplicates.length ? (
+            <div className="grid gap-2 sm:grid-cols-4">
+              <Select
+                label="Records officer"
+                value={assignForm.assigned_to}
+                onChange={(e) => setAssignForm((f) => ({ ...f, assigned_to: e.target.value }))}
+                options={[
+                  { value: '', label: 'Select…' },
+                  ...officers.map((o) => ({
+                    value: o.id,
+                    label: `${o.full_name} (${o.role})`,
+                  })),
+                ]}
+              />
+              <Input
+                label="Due date"
+                type="date"
+                value={assignForm.due_date}
+                onChange={(e) => setAssignForm((f) => ({ ...f, due_date: e.target.value }))}
+              />
+              <Select
+                label="Survivor candidate"
+                value={assignForm.survivor_candidate_id}
+                onChange={(e) => setAssignForm((f) => ({ ...f, survivor_candidate_id: e.target.value }))}
+                options={[
+                  { value: '', label: 'First match' },
+                  ...duplicates.map((d) => ({
+                    value: d.id,
+                    label: `${d.full_name} · ${d.mrn || ''}`,
+                  })),
+                ]}
+              />
+              <div className="flex items-end">
+                <Button type="button" disabled={busy} onClick={assignDuplicateCluster}>
+                  Assign cluster
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-text-secondary">
+              Run <strong>Check duplicates</strong> on registration (or open Merge) to assign a cluster.
+            </p>
+          )}
+          {mergeCases.length ? (
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <Th>Due</Th>
+                  <Th>Assignee</Th>
+                  <Th>Survivor</Th>
+                  <Th>Duplicates</Th>
+                  <Th>Status</Th>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {mergeCases.map((c) => (
+                  <TableRow key={c.id}>
+                    <Td>{c.due_date || '—'}</Td>
+                    <Td>{c.assignee?.full_name || c.assigned_to || '—'}</Td>
+                    <Td className="font-mono text-xs">{String(c.survivor_candidate_id || '').slice(0, 8)}…</Td>
+                    <Td>{(c.duplicate_candidate_ids || []).length}</Td>
+                    <Td>
+                      <StatusChip status={c.status === 'open' ? 'waiting' : 'done'} label={c.status} />
+                    </Td>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-sm text-text-muted">No open merge assignments.</p>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="space-y-3 lg:col-span-3">

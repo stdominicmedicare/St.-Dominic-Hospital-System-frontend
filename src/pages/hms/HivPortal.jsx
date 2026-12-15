@@ -94,7 +94,15 @@ export default function HivPortal() {
     months_dispensed: '1',
     next_refill_date: '',
   });
-  const [vlForm, setVlForm] = useState({ enrollment_id: '', viral_load: '', cd4: '', notes: '' });
+  const [vlForm, setVlForm] = useState({
+    enrollment_id: '',
+    viral_load: '',
+    cd4: '',
+    notes: '',
+    confirm_off_schedule: false,
+    off_schedule_reason: '',
+  });
+  const [vlOffSchedule, setVlOffSchedule] = useState(null);
   const [refillForm, setRefillForm] = useState({
     enrollment_id: '',
     months_dispensed: '1',
@@ -188,17 +196,37 @@ export default function HivPortal() {
   const saveVl = async () => {
     setBusy(true);
     try {
-      const res = await apiPost('/api/hms/hiv/viral-load', {
+      const payload = {
         enrollment_id: vlForm.enrollment_id,
         viral_load: vlForm.viral_load !== '' ? Number(vlForm.viral_load) : null,
         cd4: vlForm.cd4 !== '' ? Number(vlForm.cd4) : null,
         notes: vlForm.notes || null,
-      });
+      };
+      if (vlForm.confirm_off_schedule) {
+        payload.confirm_off_schedule = true;
+        payload.off_schedule_reason = vlForm.off_schedule_reason || vlForm.notes || 'Confirmed off-schedule';
+      }
+      const res = await apiPost('/api/hms/hiv/viral-load', payload);
       notify(res.unsuppressed ? 'Unsuppressed — adherence counselling flagged' : 'Viral load saved');
       setShowVl(false);
+      setVlOffSchedule(null);
+      setVlForm({
+        enrollment_id: '',
+        viral_load: '',
+        cd4: '',
+        notes: '',
+        confirm_off_schedule: false,
+        off_schedule_reason: '',
+      });
       await load();
     } catch (err) {
-      notify(err.message, 'error');
+      if (err?.data?.code === 'VL_OFF_SCHEDULE' || err?.code === 'VL_OFF_SCHEDULE' || /off-schedule/i.test(err.message || '')) {
+        setVlOffSchedule(err?.data?.meta || err?.meta || { require_confirm: true });
+        setVlForm((f) => ({ ...f, confirm_off_schedule: false }));
+        notify(err.message || 'VL is off-schedule — confirm with a reason', 'error');
+      } else {
+        notify(err.message, 'error');
+      }
     } finally {
       setBusy(false);
     }
@@ -794,7 +822,14 @@ export default function HivPortal() {
         </div>
       </Modal>
 
-      <Modal open={showVl} onClose={() => setShowVl(false)} title="Record viral load">
+      <Modal
+        open={showVl}
+        onClose={() => {
+          setShowVl(false);
+          setVlOffSchedule(null);
+        }}
+        title="Record viral load"
+      >
         <div className="space-y-3">
           <Select
             label="ART client"
@@ -815,8 +850,38 @@ export default function HivPortal() {
             onChange={(e) => setVlForm((f) => ({ ...f, cd4: e.target.value }))}
           />
           <p className="text-xs text-text-muted">≥ 1000 copies/ml = unsuppressed (red flag).</p>
-          <Button type="button" onClick={saveVl} disabled={busy || !vlForm.enrollment_id}>
-            Save VL
+          {vlOffSchedule ? (
+            <div className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">Off-schedule viral load</p>
+              <p>
+                Next due {vlOffSchedule.next_vl_due || '—'}. Confirm to proceed early
+                {vlOffSchedule.days_early != null ? ` (~${vlOffSchedule.days_early} days)` : ''}.
+              </p>
+              <Input
+                label="Reason for off-schedule VL"
+                value={vlForm.off_schedule_reason}
+                onChange={(e) => setVlForm((f) => ({ ...f, off_schedule_reason: e.target.value }))}
+              />
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={vlForm.confirm_off_schedule}
+                  onChange={(e) => setVlForm((f) => ({ ...f, confirm_off_schedule: e.target.checked }))}
+                />
+                I confirm this off-schedule order
+              </label>
+            </div>
+          ) : null}
+          <Button
+            type="button"
+            onClick={saveVl}
+            disabled={
+              busy ||
+              !vlForm.enrollment_id ||
+              (vlOffSchedule && (!vlForm.confirm_off_schedule || !vlForm.off_schedule_reason.trim()))
+            }
+          >
+            {vlOffSchedule ? 'Confirm & save VL' : 'Save VL'}
           </Button>
         </div>
       </Modal>

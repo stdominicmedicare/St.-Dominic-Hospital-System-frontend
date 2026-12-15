@@ -11,10 +11,12 @@ import {
   useDischargeIcuPatient,
   useTransferBed,
   useRequestAmbulanceTransfer,
+  useConfirmIcuAdmission,
 } from '../../hooks/useIcuApi';
 import IcuPageNav from './IcuPageNav';
 import IcuHandoverModal from '../../components/hms/IcuHandoverModal';
 import { AlertTriangle, ArrowRightLeft, Ambulance } from 'lucide-react';
+import { useAuthContext } from '../../auth/AuthContext';
 
 const CONDITION_OPTIONS = [
   { value: '', label: 'Select condition' },
@@ -30,6 +32,7 @@ function formatDate(iso) {
 }
 
 export default function PatientMonitoring() {
+  const { role } = useAuthContext();
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [dischargeModal, setDischargeModal] = useState(null);
   const [vitals, setVitals] = useState({
@@ -45,6 +48,7 @@ export default function PatientMonitoring() {
   const [emergencyAlertOpen, setEmergencyAlertOpen] = useState(false);
   const [emergencyNotes, setEmergencyNotes] = useState('');
   const [handoverModal, setHandoverModal] = useState(null);
+  const [overrideReason, setOverrideReason] = useState('');
 
   const { data: dashboardData } = useIcuDashboard();
   const { data: activePatients = [], isLoading } = useIcuActivePatients();
@@ -53,6 +57,12 @@ export default function PatientMonitoring() {
   const discharge = useDischargeIcuPatient();
   const transferBed = useTransferBed();
   const requestAmbulance = useRequestAmbulanceTransfer();
+  const confirmIcu = useConfirmIcuAdmission();
+
+  const bothConfirmed =
+    Boolean(selectedPatient?.nurse_confirmed_at) && Boolean(selectedPatient?.admin_confirmed_at);
+  const canConfirmNurse = /nurse|icu/i.test(String(role || '')) || role === 'Admin' || role === 'Administrator';
+  const canConfirmAdmin = role === 'Admin' || role === 'Administrator' || /admin/i.test(String(role || ''));
 
   const availableBeds = (dashboardData?.beds || []).filter((b) => b.status === 'available' && b.id !== selectedPatient?.bed_id);
 
@@ -126,6 +136,8 @@ export default function PatientMonitoring() {
 
   const runHandoverAction = async (handover) => {
     if (!handoverModal) return;
+    const override =
+      !bothConfirmed && overrideReason.trim() ? overrideReason.trim() : undefined;
     if (handoverModal.action === 'discharge') {
       discharge.mutate(
         {
@@ -133,13 +145,15 @@ export default function PatientMonitoring() {
           discharge_reason: dischargeModal.discharge_reason,
           final_status: dischargeModal.final_status,
           handover,
+          override_reason: override,
         },
         {
           onSuccess: () => {
             setDischargeModal(null);
             setHandoverModal(null);
+            setOverrideReason('');
           },
-          onError: (e) => alert(e?.message || 'Failed'),
+          onError: (e) => alert(e?.data?.error || e?.message || 'Failed'),
         }
       );
       return;
@@ -150,13 +164,15 @@ export default function PatientMonitoring() {
           admissionRecordId: String(handoverModal.admissionRecordId),
           new_bed_id: handoverModal.new_bed_id,
           handover,
+          override_reason: override,
         },
         {
           onSuccess: () => {
             setTransferBedModal(null);
             setHandoverModal(null);
+            setOverrideReason('');
           },
-          onError: (e) => alert(e?.message || 'Failed'),
+          onError: (e) => alert(e?.data?.error || e?.message || 'Failed'),
         }
       );
     }
@@ -286,6 +302,55 @@ export default function PatientMonitoring() {
                 </li>
               ))}
             </ul>
+
+            <div className="mb-3 rounded-md border border-border bg-surface-muted/40 px-3 py-2 text-sm space-y-2">
+              <p className="text-xs font-semibold uppercase text-text-muted">Dual confirmation (REQ-180)</p>
+              <p>
+                Nurse: {selectedPatient.nurse_confirmed_at ? 'Confirmed' : 'Pending'} · Admin:{' '}
+                {selectedPatient.admin_confirmed_at ? 'Confirmed' : 'Pending'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!canConfirmNurse || Boolean(selectedPatient.nurse_confirmed_at) || confirmIcu.isPending}
+                  onClick={() =>
+                    confirmIcu.mutate(
+                      { admissionRecordId: selectedPatient.id, side: 'nurse' },
+                      {
+                        onSuccess: (row) =>
+                          setSelectedPatient((p) => ({ ...p, ...row })),
+                        onError: (e) => alert(e?.message || 'Confirm failed'),
+                      }
+                    )
+                  }
+                >
+                  Confirm as nurse
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!canConfirmAdmin || Boolean(selectedPatient.admin_confirmed_at) || confirmIcu.isPending}
+                  onClick={() =>
+                    confirmIcu.mutate(
+                      { admissionRecordId: selectedPatient.id, side: 'admin' },
+                      {
+                        onSuccess: (row) =>
+                          setSelectedPatient((p) => ({ ...p, ...row })),
+                        onError: (e) => alert(e?.message || 'Confirm failed'),
+                      }
+                    )
+                  }
+                >
+                  Confirm as admin
+                </Button>
+              </div>
+              {!bothConfirmed ? (
+                <Input
+                  placeholder="Override reason (required if discharging without both confirms)"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                />
+              ) : null}
+            </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
               <Button

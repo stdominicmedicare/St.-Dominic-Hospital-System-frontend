@@ -58,25 +58,20 @@ function toCanonicalDriverStatus(raw) {
 
 function JobCardDetails({ req }) {
   if (!req) return null;
+  // REQ-130: driver sees pick-up + condition category only (no clinical narrative / contact)
   const landmark = req.pickup_landmark;
-  const phone = req.contact_phone;
-  const condition = req.patient_condition;
-  if (!landmark && !phone && !condition) return null;
+  const category = req.condition_category;
+  if (!landmark && !category) return null;
   return (
     <div className="mt-1 space-y-0.5 text-sm text-text-secondary">
       {landmark ? (
         <p>
-          <strong>Landmark:</strong> {landmark}
+          <strong>Pick-up:</strong> {landmark}
         </p>
       ) : null}
-      {phone ? (
+      {category ? (
         <p>
-          <strong>Contact:</strong> {phone}
-        </p>
-      ) : null}
-      {condition ? (
-        <p>
-          <strong>Condition:</strong> {condition}
+          <strong>Condition category:</strong> {String(category).replace(/^\w/, (c) => c.toUpperCase())}
         </p>
       ) : null}
     </div>
@@ -387,8 +382,10 @@ export default function AmbulanceDashboard() {
             </h3>
             <Card hover={false} className="space-y-3 border-l-4 border-red-500">
               <p className="font-bold text-text-primary">Patient: {activeTrip.patient?.full_name || 'Emergency Call'}</p>
-              <p className="text-sm text-text-secondary">From: {activeTrip.from_address}</p>
-              <p className="text-sm text-text-secondary">To: {activeTrip.to_address}</p>
+              <p className="text-sm text-text-secondary">
+                Pick-up: {activeTrip.pickup_landmark || activeTrip.from_address}
+              </p>
+              <p className="text-sm text-text-secondary">Destination (nav): {activeTrip.to_address}</p>
               <p className="text-sm">
                 <Badge variant="primary">{STATUS_LABELS[activeTrip.status] || activeTrip.status}</Badge>
               </p>
@@ -451,7 +448,9 @@ export default function AmbulanceDashboard() {
                   <Card key={req.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" hover={false}>
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-text-primary">Patient: {req.patient?.full_name || 'Emergency Call'}</p>
-                      <p className="text-sm text-text-secondary">Pickup: {req.from_address}</p>
+                      <p className="text-sm text-text-secondary">
+                        Pick-up: {req.pickup_landmark || req.from_address}
+                      </p>
                       <JobCardDetails req={req} />
                       <p className="text-sm text-text-muted">Priority: {req.priority}</p>
                     </div>
