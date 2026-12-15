@@ -85,6 +85,14 @@ export default function LabPortal() {
   const [criticalComms, setCriticalComms] = useState([]);
   const [dualIdOpen, setDualIdOpen] = useState(false);
   const [dualIdAction, setDualIdAction] = useState(null); // 'sample_collected' | 'sent'
+  const [sampleBook, setSampleBook] = useState({
+    patient_id: '',
+    scheduled_at: '',
+    preparation_instructions: 'Fasting 8–12 hours if chemistry panel',
+    reminder_phone: '',
+    reminder_sms: true,
+    reason: 'Lab sample',
+  });
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -270,6 +278,26 @@ export default function LabPortal() {
     }
   };
 
+  const bookSample = async (e) => {
+    e.preventDefault();
+    if (!sampleBook.patient_id || !sampleBook.scheduled_at) {
+      return notify('Patient + sample time required', 'error');
+    }
+    setBusy(true);
+    try {
+      const appt = await apiPost('/api/hms/lab/book-sample', {
+        ...sampleBook,
+        reminder_sms: Boolean(sampleBook.reminder_sms),
+        lab_order_id: selected?.id || null,
+      });
+      notify(`Sample time booked${appt.reminder_sms ? ' · SMS queued' : ''}`);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const createWalkIn = async (e) => {
     e.preventDefault();
     if (!walkInPatient || !walkInTests.length) return notify('Patient + tests required', 'error');
@@ -426,6 +454,48 @@ export default function LabPortal() {
             </button>
           </p>
         )}
+      </Card>
+
+      <Card className="space-y-3 p-4">
+        <h2 className="text-lg font-semibold">Book sample time (Appointments + prep notes)</h2>
+        <form className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" onSubmit={bookSample}>
+          <Input
+            label="Patient UUID"
+            value={sampleBook.patient_id}
+            onChange={(e) => setSampleBook((p) => ({ ...p, patient_id: e.target.value }))}
+            required
+          />
+          <Input
+            label="Sample date/time"
+            type="datetime-local"
+            value={sampleBook.scheduled_at}
+            onChange={(e) => setSampleBook((p) => ({ ...p, scheduled_at: e.target.value }))}
+            required
+          />
+          <Input
+            label="Reminder phone"
+            value={sampleBook.reminder_phone}
+            onChange={(e) => setSampleBook((p) => ({ ...p, reminder_phone: e.target.value }))}
+          />
+          <Input
+            label="Preparation instructions"
+            value={sampleBook.preparation_instructions}
+            onChange={(e) => setSampleBook((p) => ({ ...p, preparation_instructions: e.target.value }))}
+          />
+          <label className="flex items-end gap-2 text-sm pb-2">
+            <input
+              type="checkbox"
+              checked={Boolean(sampleBook.reminder_sms)}
+              onChange={(e) => setSampleBook((p) => ({ ...p, reminder_sms: e.target.checked }))}
+            />
+            SMS reminder
+          </label>
+          <div className="flex items-end">
+            <Button type="submit" variant="secondary" disabled={busy}>
+              Book sample appointment
+            </Button>
+          </div>
+        </form>
       </Card>
 
       <div className="grid gap-4 xl:grid-cols-5">

@@ -48,6 +48,7 @@ export default function FpPortal() {
   const [kpis, setKpis] = useState(null);
   const [clients, setClients] = useState([]);
   const [methods, setMethods] = useState([]);
+  const [medicines, setMedicines] = useState([]);
   const [patients, setPatients] = useState([]);
   const [selected, setSelected] = useState(null);
   const [showNew, setShowNew] = useState(false);
@@ -71,13 +72,15 @@ export default function FpPortal() {
 
   const load = useCallback(async (overdue = false) => {
     try {
-      const [k, c, m, pts] = await Promise.all([
+      const [k, c, m, pts, meds] = await Promise.all([
         apiGet('/api/hms/fp/kpis'),
         apiGet(overdue ? '/api/hms/fp/clients?overdue=1' : '/api/hms/fp/clients'),
         apiGet('/api/hms/fp/methods'),
         apiGet('/api/hms/patients?limit=100').catch(() => []),
+        apiGet('/api/hms/fp/medicines').catch(() => []),
       ]);
       setKpis(k);
+      setMedicines(Array.isArray(meds) ? meds : meds?.data || []);
       setClients(c || []);
       setMethods(m || []);
       setPatients(pts || []);
@@ -252,7 +255,21 @@ export default function FpPortal() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Input label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-                <Input label="Medicine ID (stock)" value={form.medicine_id} onChange={(e) => setForm({ ...form, medicine_id: e.target.value })} />
+                <Select
+                  label="Medicine (shared Pharmacy catalogue)"
+                  value={form.medicine_id}
+                  onChange={(e) => setForm({ ...form, medicine_id: e.target.value })}
+                  options={[
+                    { value: '', label: 'Select from catalogue…' },
+                    ...medicines.map((m) => ({
+                      value: m.id,
+                      label: `${m.name}${m.base_unit || m.unit ? ` · ${m.base_unit || m.unit}` : ''} · stock ${m.stock_quantity ?? 0}`,
+                    })),
+                    ...methods
+                      .filter((m) => m.medicine_id && !medicines.some((x) => x.id === m.medicine_id))
+                      .map((m) => ({ value: m.medicine_id, label: `${m.name || m.code} (method link)` })),
+                  ]}
+                />
                 <Input label="BP sys" value={form.bp_systolic} onChange={(e) => setForm({ ...form, bp_systolic: e.target.value })} />
                 <Input label="BP dia" value={form.bp_diastolic} onChange={(e) => setForm({ ...form, bp_diastolic: e.target.value })} />
                 <Input label="Weight kg" value={form.weight_kg} onChange={(e) => setForm({ ...form, weight_kg: e.target.value })} />

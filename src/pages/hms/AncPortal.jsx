@@ -86,8 +86,35 @@ export default function AncPortal() {
   });
   const [doctorRef, setDoctorRef] = useState({ reason: '', urgency: 'urgent' });
   const [referralHistory, setReferralHistory] = useState([]);
+  const [dtgIron, setDtgIron] = useState(null);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
+
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      if (!selected?.patient_id || !form.iron_folate_given) {
+        setDtgIron(null);
+        return;
+      }
+      try {
+        const res = await apiGet(
+          `/api/hms/anc/dtg-iron-check?patient_id=${encodeURIComponent(selected.patient_id)}&iron_folate_given=1`
+        );
+        if (!cancelled) setDtgIron(res);
+        // Keep counselling visible when API confirms the interaction
+        if (!cancelled && res?.fires && res?.counselling) {
+          setDtgIron(res);
+        }
+      } catch {
+        if (!cancelled) setDtgIron(null);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.patient_id, form.iron_folate_given]);
 
   const load = useCallback(async () => {
     try {
@@ -425,6 +452,12 @@ export default function AncPortal() {
                   </label>
                 ))}
               </div>
+              {dtgIron?.fires ? (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  <p className="font-semibold">DTG + iron counselling</p>
+                  <p>{dtgIron.counselling}</p>
+                </div>
+              ) : null}
               <Input label="Danger signs / notes" value={form.danger_signs} onChange={(e) => setForm({ ...form, danger_signs: e.target.value })} />
               {canEdit ? (
                 <div className="space-y-2 rounded-md border border-border p-3">

@@ -22,10 +22,16 @@ test('4.1–4.8 pharmacy tabs: dispense, stock, GRN, adjust, expiry', async ({ p
 
   const tabs = [
     [/dispense|To dispense/i, '4.3'],
+    [/^Owed/i, '4.6'],
     [/Stock/i, '4.5'],
     [/Receive|GRN/i, '4.2'],
     [/Adjust/i, '4.2'],
     [/Expir/i, '4.5'],
+    [/Controlled/i, '4.7'],
+    [/Cold chain/i, '4.7'],
+    [/Disposal/i, '4.7'],
+    [/Requisitions/i, '4.7'],
+    [/Book refill/i, '4.8'],
   ];
 
   for (const [name, id] of tabs) {

@@ -36,6 +36,8 @@ const CLINICS = [
   { value: 'immunization', label: 'Immunization' },
   { value: 'fp', label: 'Family planning' },
   { value: 'hiv', label: 'Special clinic' },
+  { value: 'pharmacy', label: 'Pharmacy' },
+  { value: 'lab', label: 'Laboratory' },
 ];
 
 const CALL_OUTCOMES = [
