@@ -1,9 +1,17 @@
 /**
  * Design system: Modal. Uses theme tokens only.
  * Compact size, scrollable body. Touch-friendly; no hover-only interactions.
+ * size: sm (default max-w-md) | md | lg — wider for dense clinical forms.
  */
-export default function Modal({ open, onClose, title, children }) {
+const SIZE_CLASS = {
+  sm: 'max-w-md',
+  md: 'max-w-xl',
+  lg: 'max-w-2xl',
+};
+
+export default function Modal({ open, onClose, title, children, size = 'sm' }) {
   if (!open) return null;
+  const width = SIZE_CLASS[size] || SIZE_CLASS.sm;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -17,7 +25,9 @@ export default function Modal({ open, onClose, title, children }) {
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
         aria-hidden="true"
       />
-      <div className="relative flex min-w-0 w-full max-w-md max-h-[85vh] flex-col rounded-card bg-surface shadow-dropdown">
+      <div
+        className={`relative flex min-w-0 w-full ${width} max-h-[90vh] flex-col rounded-card bg-surface shadow-dropdown`}
+      >
         {title && (
           <div className="shrink-0 border-b border-border px-4 py-2.5">
             <h2 id="modal-title" className="text-base font-semibold text-text-primary">

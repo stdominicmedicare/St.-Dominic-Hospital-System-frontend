@@ -105,13 +105,27 @@ export default function MaternityPortal() {
     attendant: '',
     blood_loss_ml: '',
     complications: 'None',
+    placenta_complete: true,
+    third_stage_oxytocin: true,
+    third_stage_cct: true,
+    third_stage_uterine_massage: true,
+    third_stage_notes: '',
+    mother_post_bp_systolic: '',
+    mother_post_bp_diastolic: '',
+    mother_post_pulse: '',
+    mother_post_temp_c: '',
     sex: 'female',
     weight_kg: '',
     apgar_1: '',
     apgar_5: '',
     bcg_given: true,
     opv0_given: true,
+    vitamin_k_given: true,
+    eye_care_given: true,
+    breastfeeding_initiated: true,
+    kangaroo_care: false,
   });
+  const [lastDeliveryReadback, setLastDeliveryReadback] = useState(null);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -253,6 +267,19 @@ export default function MaternityPortal() {
         attendant: del.attendant,
         blood_loss_ml: del.blood_loss_ml ? Number(del.blood_loss_ml) : null,
         complications: del.complications,
+        placenta_complete: del.placenta_complete,
+        third_stage_oxytocin: del.third_stage_oxytocin,
+        third_stage_cct: del.third_stage_cct,
+        third_stage_uterine_massage: del.third_stage_uterine_massage,
+        third_stage_notes: del.third_stage_notes || null,
+        mother_post_bp_systolic: del.mother_post_bp_systolic
+          ? Number(del.mother_post_bp_systolic)
+          : null,
+        mother_post_bp_diastolic: del.mother_post_bp_diastolic
+          ? Number(del.mother_post_bp_diastolic)
+          : null,
+        mother_post_pulse: del.mother_post_pulse ? Number(del.mother_post_pulse) : null,
+        mother_post_temp_c: del.mother_post_temp_c ? Number(del.mother_post_temp_c) : null,
         dual_id: dualId,
         newborn: {
           sex: del.sex,
@@ -261,9 +288,18 @@ export default function MaternityPortal() {
           apgar_5: del.apgar_5 ? Number(del.apgar_5) : null,
           bcg_given: del.bcg_given,
           opv0_given: del.opv0_given,
+          vitamin_k_given: del.vitamin_k_given,
+          eye_care_given: del.eye_care_given,
+          breastfeeding_initiated: del.breastfeeding_initiated,
+          kangaroo_care: del.kangaroo_care,
         },
       });
       const mrn = res.baby_patient?.mrn || res.baby_patient?.id?.slice(0, 8);
+      setLastDeliveryReadback({
+        delivery: res.delivery,
+        newborn: res.newborn,
+        baby_mrn: mrn,
+      });
       notify(`Delivery saved · baby MRN ${mrn} · PNC + vaccines created`);
       setDualIdOpen(false);
       setShowDelivery(false);
@@ -623,7 +659,7 @@ export default function MaternityPortal() {
         </div>
       </Modal>
 
-      <Modal open={showDelivery} onClose={() => setShowDelivery(false)} title="Record delivery">
+      <Modal open={showDelivery} onClose={() => setShowDelivery(false)} title="Record delivery" size="lg">
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <Select
@@ -648,6 +684,56 @@ export default function MaternityPortal() {
             <Input label="Attendant" value={del.attendant} onChange={(e) => setDel({ ...del, attendant: e.target.value })} />
             <Input label="Blood loss ml" value={del.blood_loss_ml} onChange={(e) => setDel({ ...del, blood_loss_ml: e.target.value })} />
           </div>
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <p className="text-xs font-semibold uppercase text-text-muted">Third-stage management</p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {[
+                ['third_stage_oxytocin', 'Oxytocin'],
+                ['third_stage_cct', 'Controlled cord traction'],
+                ['third_stage_uterine_massage', 'Uterine massage'],
+                ['placenta_complete', 'Placenta complete'],
+              ].map(([k, label]) => (
+                <label key={k} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(del[k])}
+                    onChange={(e) => setDel({ ...del, [k]: e.target.checked })}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <Input
+              label="Third-stage notes"
+              value={del.third_stage_notes}
+              onChange={(e) => setDel({ ...del, third_stage_notes: e.target.value })}
+            />
+          </div>
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <p className="text-xs font-semibold uppercase text-text-muted">Mother post-birth vitals</p>
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="BP systolic"
+                value={del.mother_post_bp_systolic}
+                onChange={(e) => setDel({ ...del, mother_post_bp_systolic: e.target.value })}
+              />
+              <Input
+                label="BP diastolic"
+                value={del.mother_post_bp_diastolic}
+                onChange={(e) => setDel({ ...del, mother_post_bp_diastolic: e.target.value })}
+              />
+              <Input
+                label="Pulse"
+                value={del.mother_post_pulse}
+                onChange={(e) => setDel({ ...del, mother_post_pulse: e.target.value })}
+              />
+              <Input
+                label="Temp °C"
+                value={del.mother_post_temp_c}
+                onChange={(e) => setDel({ ...del, mother_post_temp_c: e.target.value })}
+              />
+            </div>
+          </div>
           <p className="text-xs font-semibold uppercase text-text-muted">Baby (own patient record)</p>
           <div className="grid grid-cols-2 gap-2">
             <Select
@@ -663,19 +749,60 @@ export default function MaternityPortal() {
             <Input label="APGAR 1" value={del.apgar_1} onChange={(e) => setDel({ ...del, apgar_1: e.target.value })} />
             <Input label="APGAR 5" value={del.apgar_5} onChange={(e) => setDel({ ...del, apgar_5: e.target.value })} />
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={del.bcg_given} onChange={(e) => setDel({ ...del, bcg_given: e.target.checked })} />
-            BCG given
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={del.opv0_given} onChange={(e) => setDel({ ...del, opv0_given: e.target.checked })} />
-            OPV0 given
-          </label>
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <p className="text-xs font-semibold uppercase text-text-muted">Essential newborn care</p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {[
+                ['vitamin_k_given', 'Vitamin K'],
+                ['eye_care_given', 'Eye care'],
+                ['breastfeeding_initiated', 'Breastfeeding initiated'],
+                ['kangaroo_care', 'Kangaroo care'],
+                ['bcg_given', 'BCG given'],
+                ['opv0_given', 'OPV0 given'],
+              ].map(([k, label]) => (
+                <label key={k} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(del[k])}
+                    onChange={(e) => setDel({ ...del, [k]: e.target.checked })}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
           <Button type="button" disabled={busy} onClick={saveDelivery}>
             Save delivery → create PNC & vaccine schedule
           </Button>
         </div>
       </Modal>
+
+      {lastDeliveryReadback ? (
+        <Card title="Last delivery read-back">
+          <div className="space-y-1 text-sm text-text-secondary">
+            <p>
+              Baby MRN {lastDeliveryReadback.baby_mrn || '—'} · mode{' '}
+              {lastDeliveryReadback.delivery?.mode || '—'}
+            </p>
+            <p>
+              Third stage: oxytocin{' '}
+              {lastDeliveryReadback.delivery?.third_stage_oxytocin ? 'yes' : 'no'} · CCT{' '}
+              {lastDeliveryReadback.delivery?.third_stage_cct ? 'yes' : 'no'} · massage{' '}
+              {lastDeliveryReadback.delivery?.third_stage_uterine_massage ? 'yes' : 'no'}
+              {lastDeliveryReadback.delivery?.mother_post_bp_systolic != null
+                ? ` · Mother BP ${lastDeliveryReadback.delivery.mother_post_bp_systolic}/${lastDeliveryReadback.delivery.mother_post_bp_diastolic ?? '—'} · pulse ${lastDeliveryReadback.delivery.mother_post_pulse ?? '—'}`
+                : ''}
+            </p>
+            <p>
+              Newborn care: vit K{' '}
+              {lastDeliveryReadback.newborn?.vitamin_k_given ? 'yes' : 'no'} · eye{' '}
+              {lastDeliveryReadback.newborn?.eye_care_given ? 'yes' : 'no'} · BF{' '}
+              {lastDeliveryReadback.newborn?.breastfeeding_initiated ? 'yes' : 'no'} · kangaroo{' '}
+              {lastDeliveryReadback.newborn?.kangaroo_care ? 'yes' : 'no'}
+            </p>
+          </div>
+        </Card>
+      ) : null}
 
       <DualIdConfirmModal
         open={dualIdOpen}

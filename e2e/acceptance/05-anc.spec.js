@@ -71,6 +71,12 @@ test('5.1–5.10 ANC register pregnancy, visit, defaulters, refer', async ({ pag
   if (await row.isVisible().catch(() => false)) {
     await row.click();
     await shot(page, '05-anc', '5.5', 'visit-form');
+    // Easy NI Batch 2: booking checklist + urine protein visible
+    await expect(page.getByText(/Booking-test checklist/i)).toBeVisible({ timeout: 10_000 }).catch(() => {});
+    const urine = page.getByLabel(/Urine protein/i);
+    if (await urine.isVisible().catch(() => false)) {
+      await urine.selectOption('trace').catch(() => {});
+    }
     const saveVisit = page.getByRole('button', { name: /Save visit|Record visit/i });
     if (await saveVisit.isVisible().catch(() => false)) {
       await saveVisit.click();

@@ -28,6 +28,16 @@ import { canAccessHiv, displayHivStatus } from '../../utils/hivPrivacy';
 
 const STEPS = ['REG', 'ANC 1', 'ANC 2–5', 'ANC 6–8', '→ Maternity'];
 
+/** REQ-51: booking-test checklist items (pending|done). HIV label gated in UI. */
+const BOOKING_TEST_ITEMS = [
+  { key: 'hb', label: 'Hb' },
+  { key: 'blood_group', label: 'Blood group' },
+  { key: 'hiv', label: 'HIV', hivSensitive: true },
+  { key: 'syphilis', label: 'Syphilis' },
+  { key: 'hep_b', label: 'Hep B' },
+  { key: 'urine', label: 'Urine' },
+];
+
 const CALL_OUTCOMES = [
   { value: '', label: 'Call outcome…' },
   { value: 'reached', label: 'Reached' },
@@ -37,6 +47,14 @@ const CALL_OUTCOMES = [
   { value: 'refused', label: 'Refused' },
   { value: 'other', label: 'Other' },
 ];
+
+function defaultBookingTests(raw = {}) {
+  const out = {};
+  for (const { key } of BOOKING_TEST_ITEMS) {
+    out[key] = raw?.[key] === 'done' ? 'done' : 'pending';
+  }
+  return out;
+}
 
 export default function AncPortal() {
   const { role, profile } = useAuthContext();
@@ -88,11 +106,14 @@ export default function AncPortal() {
     birth_plan_transport: '',
     birth_plan_companion: '',
     birth_plan_emergency_funds: '',
+    urine_protein: '',
   });
   const [datingScan, setDatingScan] = useState({ edd: '', dating_scan_date: '', dating_scan_ga_weeks: '' });
   const [doctorRef, setDoctorRef] = useState({ reason: '', urgency: 'urgent' });
   const [referralHistory, setReferralHistory] = useState([]);
   const [dtgIron, setDtgIron] = useState(null);
+  const [bookingTests, setBookingTests] = useState(defaultBookingTests());
+  const [checklistBusy, setChecklistBusy] = useState(false);
 
   const notify = (message, type = 'success') => setToast({ show: true, message, type });
 
@@ -150,6 +171,7 @@ export default function AncPortal() {
   const open = useCallback(async (row) => {
     setSelected(row);
     setDoctorRef({ reason: '', urgency: 'urgent' });
+    setBookingTests(defaultBookingTests(row.booking_tests));
     setDatingScan({
       edd: row.edd || '',
       dating_scan_date: row.dating_scan_date || '',
@@ -161,6 +183,7 @@ export default function AncPortal() {
       birth_plan_transport: row.birth_plan_transport || '',
       birth_plan_companion: row.birth_plan_companion || '',
       birth_plan_emergency_funds: row.birth_plan_emergency_funds || '',
+      urine_protein: '',
       td_dose_no: Array.isArray(row.td_history) && row.td_history.length
         ? String(Math.max(...row.td_history.map((d) => Number(d.dose_no) || 0)) + 1)
         : '1',
@@ -235,6 +258,29 @@ export default function AncPortal() {
       notify(err.message, 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** REQ-51: toggle booking-test pending/done and persist on pregnancy. */
+  const toggleBookingTest = async (key) => {
+    if (!selected || !canEdit || checklistBusy) return;
+    const nextStatus = bookingTests[key] === 'done' ? 'pending' : 'done';
+    const next = { ...bookingTests, [key]: nextStatus };
+    setBookingTests(next);
+    setChecklistBusy(true);
+    try {
+      const updated = await apiPatch(`/api/hms/anc/pregnancies/${selected.id}`, {
+        booking_tests: next,
+      });
+      setSelected(updated);
+      setBookingTests(defaultBookingTests(updated.booking_tests || next));
+      notify(`${key.replace('_', ' ')} marked ${nextStatus}`);
+      await load();
+    } catch (err) {
+      setBookingTests(defaultBookingTests(selected.booking_tests));
+      notify(err.message, 'error');
+    } finally {
+      setChecklistBusy(false);
     }
   };
 
@@ -442,6 +488,35 @@ export default function AncPortal() {
                 Registration BG / HIV / Hb are not verified lab results — treat Lab portal values as Unverified until
                 Verified.
               </p>
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-xs font-semibold uppercase text-text-muted">Booking-test checklist</p>
+                <p className="text-xs text-text-muted">Mark each registration test pending or done.</p>
+                <div className="flex flex-wrap gap-2">
+                  {BOOKING_TEST_ITEMS.map(({ key, label, hivSensitive }) => {
+                    const displayLabel =
+                      hivSensitive && !hivOk
+                        ? 'Special clinic test'
+                        : label;
+                    const done = bookingTests[key] === 'done';
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={!canEdit || checklistBusy}
+                        onClick={() => toggleBookingTest(key)}
+                        className={`rounded-md border px-2.5 py-1 text-sm ${
+                          done
+                            ? 'border-emerald-600/40 bg-emerald-50 text-emerald-900'
+                            : 'border-border bg-surface text-text-secondary'
+                        }`}
+                        title={canEdit ? `Toggle ${displayLabel}` : displayLabel}
+                      >
+                        {displayLabel}: {done ? 'done' : 'pending'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               {canEdit ? (
                 <div className="space-y-2 rounded-md border border-border p-3">
                   <p className="text-xs font-semibold uppercase text-text-muted">Update EDD from dating scan</p>
@@ -525,6 +600,20 @@ export default function AncPortal() {
                 <Input label="Hb g/dL" value={form.hb_g_dl} onChange={(e) => setForm({ ...form, hb_g_dl: e.target.value })} />
                 <Input label="Presentation" value={form.presentation} onChange={(e) => setForm({ ...form, presentation: e.target.value })} />
                 <Input label="Oedema" value={form.oedema} onChange={(e) => setForm({ ...form, oedema: e.target.value })} />
+                <Select
+                  label="Urine protein (optional)"
+                  value={form.urine_protein}
+                  onChange={(e) => setForm({ ...form, urine_protein: e.target.value })}
+                  options={[
+                    { value: '', label: 'Not recorded' },
+                    { value: 'negative', label: 'Negative' },
+                    { value: 'trace', label: 'Trace' },
+                    { value: '1+', label: '1+' },
+                    { value: '2+', label: '2+' },
+                    { value: '3+', label: '3+' },
+                    { value: '4+', label: '4+' },
+                  ]}
+                />
                 {!likelyHighRisk ? (
                   <Input
                     label="Next visit"
@@ -534,6 +623,22 @@ export default function AncPortal() {
                   />
                 ) : null}
               </div>
+              {visits.length ? (
+                <div className="space-y-1 rounded-md border border-border p-3">
+                  <p className="text-xs font-semibold uppercase text-text-muted">Visit history</p>
+                  <ul className="space-y-1 text-sm text-text-secondary">
+                    {visits.map((v) => (
+                      <li key={v.id}>
+                        #{v.visit_no || '—'} · {v.visit_date || '—'}
+                        {v.bp_systolic != null
+                          ? ` · BP ${v.bp_systolic}/${v.bp_diastolic ?? '—'}`
+                          : ''}
+                        {v.urine_protein ? ` · Urine protein ${v.urine_protein}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {likelyHighRisk ? (
                 <div className="space-y-2 rounded-md border border-[#A3162E]/40 bg-[#FDE7EA] p-3">
                   <p className="text-sm font-semibold text-[#A3162E]">

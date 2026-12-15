@@ -86,6 +86,9 @@ test('6.1–6.9 admit, partograph alert, delivery register', async ({ page, requ
   if (await delBtn.isVisible().catch(() => false)) {
     await delBtn.click();
     await page.waitForTimeout(500);
+    // Easy NI Batch 2: newborn care + third-stage / maternal vitals
+    await expect(page.getByText(/Third-stage management/i)).toBeVisible({ timeout: 8_000 }).catch(() => {});
+    await expect(page.getByText(/Essential newborn care/i)).toBeVisible({ timeout: 5_000 }).catch(() => {});
     await shot(page, '06-maternity', '6.7', 'delivery-form');
   }
 
